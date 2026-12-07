@@ -99,6 +99,7 @@ struct ContentView: View {
                     }
                 }.padding(.vertical,14).background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:26)).padding(.horizontal,12)
             }.padding(.bottom,4)
+                .safeAreaPadding(.top, 8)
         }.tint(.white)
         .task {
             wallpaper = UIImage(contentsOfFile: wallpaperURL.path)
@@ -123,8 +124,8 @@ struct ContentView: View {
                 HStack {
                     Text("ASTRA").font(.system(size:36,weight:.black,design:.rounded)).tracking(2)
                     Spacer()
-                    Text("0.9 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
-                }.padding(.top,20)
+                    Text("0.10 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
+                }.padding(.top,32)
                 TimelineView(.everyMinute) { context in
                     Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
                 }
@@ -135,7 +136,7 @@ struct ContentView: View {
                 TimelineView(.everyMinute) { context in
                     let tomorrow = kyivCalendar.date(byAdding: .day, value: 1, to: kyivCalendar.startOfDay(for: context.date)) ?? context.date
                     TomorrowAssignments(tomorrow: tomorrow) {
-                        classroomAddress = "https://classroom.google.com/u/0/a/not-turned-in/all"
+                        classroomAddress = "https://classroom.google.com/a/not-turned-in/all"
                         screen = .classroom
                     }.id(kyivDate(tomorrow, pattern: "yyyy-MM-dd"))
                 }
@@ -257,7 +258,7 @@ struct ContentView: View {
                     wallpaper = nil
                     try? FileManager.default.removeItem(at:wallpaperURL)
                 }
-                Text("ASTRA STUDENT 0.9 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.10 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }

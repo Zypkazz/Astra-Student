@@ -36,7 +36,7 @@ private func kyivDate(_ date: Date, pattern: String) -> String {
 }
 
 private enum Screen: String, CaseIterable {
-    case home = "Головна", university = "Пари", partTime = "Заочне", trains = "Потяги", transit = "Маршрути", classroom = "Класи", notes = "Нотатки", assistant = "ШІ", settings = "Налаштування"
+    case home = "Головна", university = "Пари", partTime = "Заочне", trains = "Потяги", transit = "Маршрути", classroom = "Класи", notes = "Нотатки", settings = "Налаштування"
     var icon: String {
         switch self {
         case .home: return "house.fill"
@@ -46,13 +46,45 @@ private enum Screen: String, CaseIterable {
         case .transit: return "map.fill"
         case .classroom: return "books.vertical.fill"
         case .notes: return "note.text"
-        case .assistant: return "sparkles"
         case .settings: return "gearshape"
         }
     }
 }
 struct ContentView: View {
     @State private var screen: Screen = .home
+    @State private var showAssistant = false
+    @AppStorage("astraLanguage") private var language = "uk"
+    @AppStorage("astraScreenOrder") private var screenOrder = ""
+    private var orderedScreens: [Screen] {
+        let stored = screenOrder.split(separator: "|").compactMap { Screen(rawValue: String($0)) }
+        let unique = stored.reduce(into: [Screen]()) { if !$0.contains($1) { $0.append($1) } }
+        return unique + Screen.allCases.filter { !unique.contains($0) }
+    }
+    private func moveScreen(_ screen: Screen, by offset: Int) {
+        var list = orderedScreens
+        guard let i = list.firstIndex(of: screen), list.indices.contains(i + offset) else { return }
+        list.swapAt(i, i + offset); screenOrder = list.map(\.rawValue).joined(separator: "|")
+    }
+    private func screenName(_ s: Screen) -> String {
+        switch s {
+        case .home: return tr("Головна","Главная","Home")
+        case .university: return tr("Пари","Пары","Classes")
+        case .partTime: return tr("Заочне","Заочное","Part-time")
+        case .trains: return tr("Потяги","Поезда","Trains")
+        case .transit: return tr("Маршрути","Маршруты","Transit")
+        case .classroom: return tr("Класи","Классы","Classroom")
+        case .notes: return tr("Нотатки","Заметки","Notes")
+        case .settings: return tr("Налаштування","Настройки","Settings")
+        }
+    }
+    private func tr(_ uk: String, _ ru: String, _ en: String) -> String { language == "ru" ? ru : language == "en" ? en : uk }
+    private var assistantHeader: some View {
+        HStack {
+            Text(screenName(screen)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Spacer()
+            Button { showAssistant = true } label: { Image(systemName: "sparkles").font(.title3.weight(.semibold)).padding(10).background(accent.opacity(0.15), in: Circle()) }.accessibilityLabel(tr("Запитати ШІ","Спросить ИИ","Ask AI"))
+        }.padding(.horizontal, 18)
+    }
     @StateObject private var notesStore = AstraNotesStore()
     @AppStorage("astraDisplayName") private var displayName = ""
     @State private var nameDraft = ""
@@ -109,14 +141,16 @@ struct ContentView: View {
                     HStack(spacing: 16) {
                         sidebar
                             .frame(width: 222)
-                        page(tablet: tablet)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .layoutPriority(1)
+                        VStack(spacing: 6) {
+                            assistantHeader
+                            page(tablet: tablet).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }.layoutPriority(1)
                     }
                     .padding(.horizontal, 18)
                     .padding(.vertical, 12)
                 } else {
                     VStack(spacing: 10) {
+                        assistantHeader
                         page(tablet: tablet)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         bottomBar(tablet: tablet)
@@ -126,6 +160,8 @@ struct ContentView: View {
                 }
             }
         }.tint(accent)
+        .environment(\.locale, Locale(identifier: language))
+        .sheet(isPresented: $showAssistant) { AstraAssistantView(accent: accent) }
         .task {
             wallpaper = UIImage(contentsOfFile: wallpaperURL.path)
             if displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { showNamePrompt = true }
@@ -164,7 +200,6 @@ struct ContentView: View {
         case .transit: TransitView(accent: accent, glass: glass)
         case .classroom: browser("Google Classroom", classroomAddress, classroom: true)
         case .notes: AstraNotesView(accent: accent, store: notesStore)
-        case .assistant: AstraAssistantView(accent: accent)
         case .settings: settings.frame(maxWidth: tablet ? 760 : .infinity)
         }
     }
@@ -172,15 +207,15 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("ASTRA").font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
                 .padding(.horizontal, 12).padding(.top, 16)
-            Text("STUDENT 0.17").font(.caption.monospaced()).foregroundStyle(.secondary)
+            Text("STUDENT 0.18").font(.caption.monospaced()).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.bottom, 16)
             ScrollView {
                 VStack(spacing: 6) {
-            ForEach(Screen.allCases, id: \.self) { s in
+            ForEach(orderedScreens, id: \.self) { s in
                 Button { navigate(s) } label: {
                     HStack(spacing: 12) {
                         Image(systemName: s.icon).font(.system(size: 19)).frame(width: 26)
-                        Text(s.rawValue).font(.system(size: 16, weight: screen == s ? .semibold : .regular))
+                        Text(screenName(s)).font(.system(size: 16, weight: screen == s ? .semibold : .regular))
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 12).padding(.vertical, 14)
@@ -203,20 +238,20 @@ struct ContentView: View {
         .background { panel(radius: 26) }
     }
     private func bottomBar(tablet: Bool) -> some View {
-        let primary: [Screen] = [.home, .university, .classroom, .notes]
-        let secondary = Screen.allCases.filter { !primary.contains($0) }
+        let primary = Array(orderedScreens.prefix(4))
+        let secondary = Array(orderedScreens.dropFirst(4))
         return HStack(spacing: 0) {
             ForEach(primary, id: \.self) { s in
-                Button { navigate(s) } label: { navItem(s.icon, title: s.rawValue, active: screen == s, tablet: tablet) }
+                Button { navigate(s) } label: { navItem(s.icon, title: screenName(s), active: screen == s, tablet: tablet) }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(screen == s ? .isSelected : [])
             }
             Menu {
                 ForEach(secondary, id: \.self) { s in
-                    Button { navigate(s) } label: { Label(s.rawValue, systemImage: s.icon) }
+                    Button { navigate(s) } label: { Label(screenName(s), systemImage: s.icon) }
                 }
             } label: {
-                navItem(secondary.contains(screen) ? screen.icon : "ellipsis.circle", title: secondary.contains(screen) ? screen.rawValue : "Ще", active: secondary.contains(screen), tablet: tablet)
+                navItem(secondary.contains(screen) ? screen.icon : "ellipsis.circle", title: secondary.contains(screen) ? screenName(screen) : tr("Ще","Ещё","More"), active: secondary.contains(screen), tablet: tablet)
             }
         }
         .padding(.vertical, 14)
@@ -235,7 +270,7 @@ struct ContentView: View {
                 HStack {
                     Text("ASTRA").font(.system(size: tablet ? 44 : 36,weight:.black,design:.rounded)).tracking(2)
                     Spacer()
-                    Text("0.17").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("0.18").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }.padding(.top, tablet ? 18 : 32)
                 TimelineView(.everyMinute) { context in
                     Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
@@ -253,29 +288,26 @@ struct ContentView: View {
                     }.id(kyivDate(tomorrow, pattern: "yyyy-MM-dd"))
                 }
                 }
-                if tablet {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
-                        tile("01 / УНІВЕРСИТЕТ","Розклад занять","Європейський університет",.university)
-                        tile("02 / ТРАНСПОРТ","Київ ↔ Буча","Усі станції · розклад",.trains)
-                        tile("03 / НАВЧАННЯ","Google Classroom","Завдання та курси",.classroom)
-                        tile("04 / УНІВЕРСИТЕТ","Заочне навчання","Додатковий сайт університету",.partTime)
-                        tile("05 / ТРАНСПОРТ","Маршрути","Google Maps · зупинки та транспорт",.transit)
-                        tile("06 / НАВЧАННЯ","Нотатки","Текст · малюнки · Apple Pencil",.notes)
-                        tile("07 / НАВЧАННЯ","ШІ-помічник","Gemini · ChatGPT",.assistant)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: tablet ? 2 : 1), spacing: 16) {
+                    ForEach(orderedScreens.filter { $0 != .home && $0 != .settings }, id: \.self) { item in
+                        homeTile(item)
                     }
-                } else {
-                    tile("01 / УНІВЕРСИТЕТ","Розклад занять","Європейський університет",.university)
-                        tile("02 / ТРАНСПОРТ","Київ ↔ Буча","Усі станції · розклад",.trains)
-                        tile("03 / НАВЧАННЯ","Google Classroom","Завдання та курси",.classroom)
-                        tile("04 / УНІВЕРСИТЕТ","Заочне навчання","Додатковий сайт університету",.partTime)
-                        tile("05 / ТРАНСПОРТ","Маршрути","Google Maps · зупинки та транспорт",.transit)
-                        tile("06 / НАВЧАННЯ","Нотатки","Текст · малюнки · Apple Pencil",.notes)
-                        tile("07 / НАВЧАННЯ","ШІ-помічник","Gemini · ChatGPT",.assistant)
                 }
             }.padding(.horizontal, tablet ? 24 : 18)
                 .padding(.bottom, 20)
                 .frame(maxWidth: 1100)
                 .frame(maxWidth: .infinity)
+        }
+    }
+    @ViewBuilder private func homeTile(_ item: Screen) -> some View {
+        switch item {
+        case .university: tile(tr("УНІВЕРСИТЕТ","УНИВЕРСИТЕТ","UNIVERSITY"),tr("Розклад занять","Расписание занятий","Class schedule"),"European University",item)
+        case .partTime: tile(tr("УНІВЕРСИТЕТ","УНИВЕРСИТЕТ","UNIVERSITY"),screenName(item),tr("Додатковий сайт","Дополнительный сайт","Additional schedule"),item)
+        case .trains: tile(tr("ТРАНСПОРТ","ТРАНСПОРТ","TRANSPORT"),screenName(item),"Kyiv ↔ Bucha",item)
+        case .transit: tile(tr("ТРАНСПОРТ","ТРАНСПОРТ","TRANSPORT"),screenName(item),"Google Maps",item)
+        case .classroom: tile(tr("НАВЧАННЯ","УЧЁБА","STUDY"),"Google Classroom",tr("Завдання та курси","Задания и курсы","Assignments and courses"),item)
+        case .notes: tile(tr("НАВЧАННЯ","УЧЁБА","STUDY"),screenName(item),tr("Текст · малюнки","Текст · рисунки","Text · drawings") + " · Apple Pencil",item)
+        default: EmptyView()
         }
     }
     private func tile(_ label:String,_ title:String,_ note:String,_ destination:Screen) -> some View {
@@ -378,7 +410,25 @@ struct ContentView: View {
     private var settings: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Налаштування").font(.largeTitle.bold()).padding(.bottom, 5)
+                Text(screenName(.settings)).font(.largeTitle.bold()).padding(.bottom, 5)
+                settingsGroup(tr("МОВА","ЯЗЫК","LANGUAGE"), icon: "globe") {
+                    Picker(tr("Мова","Язык","Language"), selection: $language) {
+                        Text("Українська").tag("uk")
+                        Text("Русский").tag("ru")
+                        Text("English").tag("en")
+                    }.pickerStyle(.segmented)
+                }
+                settingsGroup(tr("ПОРЯДОК РОЗДІЛІВ","ПОРЯДОК РАЗДЕЛОВ","SECTION ORDER"), icon: "arrow.up.arrow.down") {
+                    ForEach(orderedScreens, id: \.self) { item in
+                        HStack {
+                            Label(screenName(item), systemImage: item.icon)
+                            Spacer()
+                            Button { moveScreen(item, by: -1) } label: { Image(systemName: "chevron.up") }.disabled(orderedScreens.first == item)
+                            Button { moveScreen(item, by: 1) } label: { Image(systemName: "chevron.down") }.disabled(orderedScreens.last == item)
+                        }.buttonStyle(.borderless)
+                    }
+                    Button(tr("Скинути порядок","Сбросить порядок","Reset order")) { screenOrder = "" }
+                }
                 settingsGroup("ПРОФІЛЬ", icon: "person.crop.circle") {
                     Button { nameDraft = displayName; showNamePrompt = true } label: {
                         Label(displayName.isEmpty ? "Вказати ім’я" : "Ім’я: " + displayName, systemImage: "person")
@@ -430,7 +480,7 @@ struct ContentView: View {
                 } label: {
                     Label("Скинути оформлення", systemImage: "arrow.counterclockwise")
                 }.font(.subheadline)
-                Text("ASTRA STUDENT 0.17 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.18 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }

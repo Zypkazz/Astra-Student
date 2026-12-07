@@ -124,7 +124,7 @@ struct ContentView: View {
                 HStack {
                     Text("ASTRA").font(.system(size:36,weight:.black,design:.rounded)).tracking(2)
                     Spacer()
-                    Text("0.10 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("0.10").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }.padding(.top,32)
                 TimelineView(.everyMinute) { context in
                     Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
@@ -258,7 +258,7 @@ struct ContentView: View {
                     wallpaper = nil
                     try? FileManager.default.removeItem(at:wallpaperURL)
                 }
-                Text("ASTRA STUDENT 0.10 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.10").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }

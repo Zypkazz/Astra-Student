@@ -167,7 +167,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("ASTRA").font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
                 .padding(.horizontal, 12).padding(.top, 16)
-            Text("STUDENT 0.14").font(.caption.monospaced()).foregroundStyle(.secondary)
+            Text("STUDENT 0.15").font(.caption.monospaced()).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.bottom, 16)
             ForEach(Screen.allCases, id: \.self) { s in
                 Button { navigate(s) } label: {
@@ -219,7 +219,7 @@ struct ContentView: View {
                 HStack {
                     Text("ASTRA").font(.system(size: tablet ? 44 : 36,weight:.black,design:.rounded)).tracking(2)
                     Spacer()
-                    Text("0.14").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("0.15").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }.padding(.top, tablet ? 18 : 32)
                 TimelineView(.everyMinute) { context in
                     Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
@@ -410,7 +410,7 @@ struct ContentView: View {
                 } label: {
                     Label("Скинути оформлення", systemImage: "arrow.counterclockwise")
                 }.font(.subheadline)
-                Text("ASTRA STUDENT 0.14 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.15 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }
@@ -517,9 +517,9 @@ private struct WebPage: UIViewRepresentable {
                 const interactive = el => el instanceof Element && !!el.closest('button,input,textarea,select,[role="button"],[role="menuitem"],[contenteditable="true"]');
                 let groups = [], touch = null, timer = null, frame = 0, suppressUntil = 0;
                 const style = () => {
-                    if (!root() || document.getElementById('astra-classroom-v8')) return;
+                    if (!root() || document.getElementById('astra-classroom-v9')) return;
                     const s = document.createElement('style');
-                    s.id = 'astra-classroom-v8';
+                    s.id = 'astra-classroom-v9';
                     s.textContent = [
                         ':root { color-scheme: dark !important; background: #08090b !important; color: #efeff2 !important; }',
                         'body, main, [role="main"], header, [role="banner"], nav, [role="navigation"] { background-color: #08090b !important; color: #efeff2 !important; }',
@@ -528,6 +528,10 @@ private struct WebPage: UIViewRepresentable {
                         'input, textarea, select, [role="dialog"], [role="menu"] { background-color: #202126 !important; color: #f1f1f3 !important; }',
                         'a[data-astra-fg="dark"] { color: #b5ceff !important; -webkit-text-fill-color: #b5ceff !important; }',
                         'body { --gm3-sys-color-on-surface: #f0f0f3 !important; --gm3-sys-color-on-surface-variant: #c7c8ce !important; --mdc-theme-text-primary-on-background: #f0f0f3 !important; --mdc-theme-text-secondary-on-background: #bfc1c8 !important; }',
+                        '[data-astra-banner] { background-color: #181b22 !important; box-shadow: inset 0 0 0 999px rgba(0,0,0,.56) !important; }',
+                        '[data-astra-banner-image] { filter: brightness(.46) !important; }',
+                        '[data-astra-banner] [data-astra-banner-text], [data-astra-banner] [data-astra-banner-text] *, [data-astra-banner-text][data-astra-banner-text] { color: #fff !important; -webkit-text-fill-color: #fff !important; opacity: 1 !important; text-shadow: 0 1px 3px #000, 0 0 7px rgba(0,0,0,.95) !important; }',
+                        '[data-astra-banner-text] { -webkit-box-decoration-break: clone; box-decoration-break: clone; }',
                         '[data-astra-card] { touch-action: pan-y pinch-zoom !important; -webkit-user-drag: none !important; -webkit-touch-callout: none !important; }',
                         '[data-astra-card] * { -webkit-user-drag: none !important; -webkit-touch-callout: none !important; }',
                         '[data-astra-dragging] { outline: 2px solid #a6aaff !important; outline-offset: -2px; opacity: .76 !important; z-index: 8 !important; }',
@@ -602,8 +606,47 @@ private struct WebPage: UIViewRepresentable {
                         card.el.style.setProperty('order',String(i),'important');
                     });
                 }
+                function contrastBanners() {
+                    if (!home()) return;
+                    for (const link of document.querySelectorAll('a[href*="/c/"]')) {
+                        let url; try { url = new URL(link.href, location.href); } catch (_) { continue; }
+                        if (url.hostname !== location.hostname || !/\/c\/[^/]+\/?$/.test(url.pathname)) continue;
+                        if (!(link.innerText || link.textContent || '').trim()) continue;
+                        const lr = link.getBoundingClientRect();
+                        if (lr.width < 20 || lr.height < 8) continue;
+                        let banner = null, fallback = null;
+                        for (let p = link; p && p !== document.body; p = p.parentElement) {
+                            const r = p.getBoundingClientRect();
+                            if (r.height > 230 || r.width > Math.max(innerWidth, 1200)) break;
+                            if (r.width < 130 || r.height < 48) continue;
+                            if (courseID(p) !== courseID(link)) break;
+                            if (r.height >= 68 && r.height <= 210 && r.width >= lr.width * .9) fallback = p;
+                            const style = getComputedStyle(p);
+                            const hasArt = style.backgroundImage !== 'none' || [...p.querySelectorAll('img')].some(img => {
+                                const ir = img.getBoundingClientRect();
+                                return ir.width >= r.width * .68 && ir.height >= r.height * .5;
+                            });
+                            if (hasArt) { banner = p; break; }
+                        }
+                        banner = banner || fallback;
+                        if (!banner) {
+                            link.setAttribute('data-astra-banner-text','');
+                            continue;
+                        }
+                        banner.setAttribute('data-astra-banner','');
+                        for (const img of banner.querySelectorAll('img')) {
+                            const ir = img.getBoundingClientRect(), br = banner.getBoundingClientRect();
+                            if (ir.width >= br.width * .68 && ir.height >= br.height * .5) img.setAttribute('data-astra-banner-image','');
+                        }
+                        for (const el of [link, ...banner.querySelectorAll('a,span,div,h1,h2,h3,p')]) {
+                            if (!(el instanceof HTMLElement) || ![...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())) continue;
+                            el.setAttribute('data-astra-banner-text','');
+                        }
+                        link.setAttribute('data-astra-banner-text','');
+                    }
+                }
                 function sync() {
-                    style(); theme();
+                    style(); theme(); contrastBanners();
                     if (!home() || touch) return;
                     groups=discover();
                     groups.forEach(applyOrder);

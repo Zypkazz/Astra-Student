@@ -77,7 +77,7 @@ struct ContentView: View {
                 Group {
                     switch screen {
                     case .home: home
-                    case .university: browser("Розклад занять", "https://shedulem.e-u.edu.ua/")
+                    case .university: browser("Розклад занять", "https://shedulem.e-u.edu.ua/", universityStyle: true)
                     case .partTime: browser("Заочне навчання", "https://eu-part-time-study.netlify.app/?v=5")
                     case .trains: trains
                     case .classroom: browser("Google Classroom", "https://classroom.google.com/", classroom: true)
@@ -89,7 +89,7 @@ struct ContentView: View {
                         Button { withAnimation(.easeInOut(duration:0.18)) { screen = s } } label: {
                             VStack(spacing:5) {
                                 Image(systemName:s.icon).font(.system(size:18))
-                                Text(s.rawValue).font(.system(size:9))
+                                Text(s == .settings ? "Опції" : s.rawValue).font(.system(size:9)).lineLimit(1).minimumScaleFactor(0.7)
                             }.frame(maxWidth:.infinity).foregroundStyle(screen == s ? .white : .white.opacity(0.45))
                         }.buttonStyle(.plain)
                     }
@@ -115,7 +115,7 @@ struct ContentView: View {
                 HStack {
                     Text("ASTRA").font(.system(size:36,weight:.black,design:.rounded)).tracking(2)
                     Spacer()
-                    Text("0.4 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("0.5 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }.padding(.top,20)
                 TimelineView(.everyMinute) { context in
                     Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
@@ -146,14 +146,14 @@ struct ContentView: View {
                 .overlay(RoundedRectangle(cornerRadius:23).stroke(.white.opacity(0.12)))
         }.buttonStyle(.plain)
     }
-    private func browser(_ title:String,_ address:String, classroom: Bool = false) -> some View {
+    private func browser(_ title:String,_ address:String, classroom: Bool = false, universityStyle: Bool = false) -> some View {
         VStack(spacing:10) {
             HStack {
                 Text(title).font(.title2.bold())
                 Spacer()
                 Link(destination:URL(string:address)!) { Image(systemName:"safari").font(.title2) }
             }.padding(.horizontal,18).padding(.top,14)
-            WebPage(url:URL(string:address)!, classroom: classroom).id(address).clipShape(RoundedRectangle(cornerRadius:16)).padding(.horizontal,10)
+            WebPage(url:URL(string:address)!, classroom: classroom, universityStyle: universityStyle).id(address).clipShape(RoundedRectangle(cornerRadius:16)).padding(.horizontal,10)
         }
     }
     private var trains: some View {
@@ -216,7 +216,7 @@ struct ContentView: View {
                     wallpaper = nil
                     try? FileManager.default.removeItem(at:wallpaperURL)
                 }
-                Text("ASTRA STUDENT 0.4 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.5 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }
@@ -224,8 +224,41 @@ struct ContentView: View {
 private struct WebPage: UIViewRepresentable {
     let url: URL
     var classroom = false
+    var universityStyle = false
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
+        if universityStyle {
+            let script = #"""
+            (() => {
+              if (location.hostname !== 'shedulem.e-u.edu.ua') return;
+              const css = `
+                :root { color-scheme: dark !important; }
+                html, body, #root, #app, main, header, nav { background: #111216 !important; color: #f5f5f7 !important; }
+                body { font-family: -apple-system, BlinkMacSystemFont, sans-serif !important; }
+                body * { color: inherit; }
+                select, input:not([type=checkbox]):not([type=radio]), textarea { background: #24262b !important; color: #fff !important; border: 1px solid #41434a !important; border-radius: 14px !important; padding: 12px !important; }
+                select option { background: #24262b; color: #fff; }
+                button { background: #292b30 !important; color: #fff !important; border-radius: 12px !important; }
+                a { color: #a9c5ff !important; }
+                [class*="bg-white"], [class*="bg-blue"], [class*="bg-gray"], [class*="bg-slate"], [class*="bg-light"], [class*="bg-primary"] { background: #202126 !important; color: #f5f5f7 !important; }
+                [class*="text-black"], [class*="text-gray"], [class*="text-blue"] { color: #e9e9ed !important; }
+                table { background: transparent !important; color: #f5f5f7 !important; border-collapse: separate !important; border-spacing: 0 8px !important; max-width: 100%; }
+                th, td { background: #24262b !important; color: #f5f5f7 !important; padding: 10px !important; border-color: #3b3d43 !important; }
+                tr > :first-child { border-radius: 12px 0 0 12px; }
+                tr > :last-child { border-radius: 0 12px 12px 0; }
+              `;
+              function apply() {
+                if (document.getElementById('astra-university-style')) return;
+                const st = document.createElement('style');
+                st.id = 'astra-university-style';
+                st.textContent = css;
+                (document.head || document.documentElement).appendChild(st);
+              }
+              apply();
+            })()
+            """#
+            config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
         if classroom {
             let script = #"""
             (() => {

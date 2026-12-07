@@ -1,0 +1,29 @@
+name: Build IPA (unsigned for Sideloadly)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate
+      - name: Build iOS arm64 app
+        run: |
+          xcodebuild -project AstraStudent.xcodeproj -scheme AstraStudent -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/AstraStudent.app Payload/
+          zip -qr AstraStudent-0.1-unsigned.ipa Payload
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: AstraStudent-unsigned-IPA
+          path: AstraStudent-0.1-unsigned.ipa

@@ -31,11 +31,20 @@ jobs:
       - name: Package unsigned IPA
         run: |
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon' build/Build/Products/Release-iphoneos/AstraStudent.app/Info.plist
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+          p = plistlib.loads(Path("build/Build/Products/Release-iphoneos/AstraStudent.app/Info.plist").read_bytes())
+          assert set(p["UIDeviceFamily"]) == {1, 2}, p["UIDeviceFamily"]
+          orientations = p.get("UISupportedInterfaceOrientations~ipad", p.get("UISupportedInterfaceOrientations", []))
+          assert {"UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"}.issubset(orientations), orientations
+          print("Universal iPhone/iPad app; iPad orientations:", orientations)
+          PY
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/AstraStudent.app Payload/
-          zip -qr AstraStudent-0.10-unsigned.ipa Payload
+          zip -qr AstraStudent-0.11-universal.ipa Payload
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
           name: AstraStudent-unsigned-IPA
-          path: AstraStudent-0.10-unsigned.ipa
+          path: AstraStudent-0.11-universal.ipa

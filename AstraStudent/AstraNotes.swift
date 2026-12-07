@@ -11,6 +11,8 @@ struct AstraNote: Codable, Identifiable, Equatable {
     var text = ""
     var drawing = Data()
     var paper = "grid"
+    var paperTone: String? = "dark"
+    var resolvedPaperTone: String { paperTone ?? "light" }
     var pinned = false
     var modified = Date()
     var displayTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Без назви" : title }
@@ -136,13 +138,14 @@ private struct AstraNoteEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var mode = "text"
     @State private var tool = "pen"
-    @State private var color = "black"
+    @State private var color = "auto"
     @State private var width = 4.0
     @State private var pencilOnly = false
     @State private var command = CanvasCommand()
     @State private var confirmClear = false
     @State private var assistant = false
     @State private var copied = false
+    private var darkPaper: Bool { note.resolvedPaperTone == "dark" }
     private var noteText: String { [note.title, note.subject, note.text].filter { !$0.isEmpty }.joined(separator: "\n\n") }
     private func save() {
         if let previous = store.notes.first(where: { $0.id == note.id }), previous == note { return }
@@ -183,7 +186,7 @@ private struct AstraNoteEditor: View {
                 }.padding(.horizontal, 16)
             } else {
                 drawingToolbar
-                AstraDrawingCanvas(data: $note.drawing, paper: note.paper, kind: tool, color: color, width: width, pencilOnly: pencilOnly, command: command)
+                AstraDrawingCanvas(data: $note.drawing, paper: note.paper, tone: note.resolvedPaperTone, kind: tool, color: color, width: width, pencilOnly: pencilOnly, command: command)
                     .clipShape(RoundedRectangle(cornerRadius: 15))
                     .padding(.horizontal, 10)
                 Text("Малюйте пальцем або Apple Pencil. Масштаб і прокручування — двома пальцями.")
@@ -198,6 +201,7 @@ private struct AstraNoteEditor: View {
         .onChange(of: note.text) { _, _ in save() }
         .onChange(of: note.drawing) { _, _ in save() }
         .onChange(of: note.paper) { _, _ in save() }
+        .onChange(of: note.paperTone) { _, _ in save() }
         .onChange(of: note.pinned) { _, _ in save() }
         .onDisappear { save() }
         .sheet(isPresented: $assistant) { AstraAssistantView(accent: accent, noteText: noteText) }
@@ -210,10 +214,16 @@ private struct AstraNoteEditor: View {
     private var drawingImage: UIImage? {
         guard let drawing = try? PKDrawing(data: note.drawing), !drawing.strokes.isEmpty else { return nil }
         let rect = CGRect(x: 0, y: 0, width: 900, height: 1200)
-        return UIGraphicsImageRenderer(size: rect.size).image { context in
-            UIColor.white.setFill(); context.fill(rect)
-            drawing.image(from: rect, scale: 1).draw(in: rect)
+        var result: UIImage?
+        let traits = UITraitCollection(userInterfaceStyle: darkPaper ? .dark : .light)
+        traits.performAsCurrent {
+            result = UIGraphicsImageRenderer(size: rect.size).image { context in
+                paperBackground(note.resolvedPaperTone).setFill(); context.fill(rect)
+                paperPattern(note.paper, tone: note.resolvedPaperTone).drawAsPattern(in: rect)
+                drawing.image(from: rect, scale: 1).draw(in: rect)
+            }
         }
+        return result
     }
     private var drawingToolbar: some View {
         VStack(spacing: 9) {
@@ -232,11 +242,11 @@ private struct AstraNoteEditor: View {
                 }.padding(.horizontal, 12)
             }
             HStack(spacing: 10) {
-                ForEach(["black","blue","red","green","purple"], id: \.self) { value in
+                ForEach(["auto","blue","red","green","purple"], id: \.self) { value in
                     Button { color = value } label: {
-                        Circle().fill(Color(uiColor: inkColor(value))).frame(width: 23, height: 23)
+                        Circle().fill(value == "auto" ? (darkPaper ? Color.white : Color.black) : Color(uiColor: inkColor(value))).frame(width: 23, height: 23)
                             .overlay { Circle().strokeBorder(color == value ? accent : .white.opacity(0.3), lineWidth: color == value ? 3 : 1) }
-                    }.accessibilityLabel(value)
+                    }.accessibilityLabel(value == "auto" ? "Контрастне чорнило" : value)
                 }
                 Slider(value: $width, in: 1...20).accessibilityLabel("Товщина")
                 Menu {
@@ -248,6 +258,20 @@ private struct AstraNoteEditor: View {
                     if UIDevice.current.userInterfaceIdiom == .pad { Toggle("Лише Apple Pencil", isOn: $pencilOnly) }
                 } label: { Image(systemName: "square.grid.3x3").font(.title3) }
             }.padding(.horizontal, 12)
+            HStack(spacing: 8) {
+                ForEach(["light", "cream", "dark"], id: \.self) { tone in
+                    Button {
+                        note.paperTone = tone
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle().fill(Color(uiColor: paperBackground(tone))).frame(width: 16, height: 16)
+                                .overlay { Circle().strokeBorder(.white.opacity(0.35), lineWidth: 1) }
+                            Text(tone == "dark" ? "Темна" : tone == "cream" ? "Кремова" : "Біла").font(.caption.weight(.medium))
+                        }.padding(.horizontal, 10).padding(.vertical, 8)
+                            .background(note.resolvedPaperTone == tone ? accent.opacity(0.24) : Color.white.opacity(0.06), in: Capsule())
+                    }.accessibilityAddTraits(note.resolvedPaperTone == tone ? .isSelected : [])
+                }
+            }.frame(maxWidth: .infinity).padding(.horizontal, 8)
         }.buttonStyle(.plain)
     }
     private func icon(_ value: String) -> String {
@@ -255,6 +279,25 @@ private struct AstraNoteEditor: View {
     }
 }
 
+private func paperBackground(_ tone: String) -> UIColor {
+    switch tone {
+    case "dark": return UIColor(red: 0.055, green: 0.063, blue: 0.078, alpha: 1)
+    case "cream": return UIColor(red: 0.97, green: 0.94, blue: 0.85, alpha: 1)
+    default: return .white
+    }
+}
+private func paperPattern(_ paper: String, tone: String) -> UIImage {
+    let side: CGFloat = 32
+    return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { ctx in
+        paperBackground(tone).setFill(); ctx.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        guard paper != "plain" else { return }
+        UIColor(white: tone == "dark" ? 0.19 : 0.82, alpha: 1).setStroke()
+        let path = UIBezierPath(); path.lineWidth = 0.6
+        path.move(to: CGPoint(x: 0, y: side - 0.5)); path.addLine(to: CGPoint(x: side, y: side - 0.5))
+        if paper == "grid" { path.move(to: CGPoint(x: side - 0.5, y: 0)); path.addLine(to: CGPoint(x: side - 0.5, y: side)) }
+        path.stroke()
+    }
+}
 private func inkColor(_ color: String) -> UIColor {
     switch color { case "blue": return .systemBlue; case "red": return .systemRed; case "green": return .systemGreen; case "purple": return .systemPurple; default: return .black }
 }
@@ -265,6 +308,7 @@ private struct CanvasCommand {
 private struct AstraDrawingCanvas: UIViewRepresentable {
     @Binding var data: Data
     let paper: String
+    let tone: String
     let kind: String
     let color: String
     let width: Double
@@ -274,7 +318,7 @@ private struct AstraDrawingCanvas: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
     func makeUIView(context: Context) -> PKCanvasView {
         let canvas = PKCanvasView()
-        canvas.overrideUserInterfaceStyle = .light
+        canvas.overrideUserInterfaceStyle = tone == "dark" ? .dark : .light
         canvas.backgroundColor = .white
         canvas.isOpaque = false
         canvas.contentSize = pageSize
@@ -294,7 +338,7 @@ private struct AstraDrawingCanvas: UIViewRepresentable {
     func updateUIView(_ canvas: PKCanvasView, context: Context) {
         let c = context.coordinator
         c.parent = self
-        if c.paper != paper { applyPaper(canvas); c.paper = paper }
+        if c.paper != paper || c.tone != tone { applyPaper(canvas); c.paper = paper; c.tone = tone }
         canvas.drawingPolicy = pencilOnly ? .pencilOnly : .anyInput
         switch kind {
         case "eraser": canvas.tool = PKEraserTool(.vector)
@@ -314,22 +358,14 @@ private struct AstraDrawingCanvas: UIViewRepresentable {
         }
     }
     private func applyPaper(_ canvas: PKCanvasView) {
-        let side: CGFloat = 32
-        let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { ctx in
-            UIColor.white.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: side, height: side))
-            guard paper != "plain" else { return }
-            UIColor(white: 0.87, alpha: 1).setStroke()
-            let path = UIBezierPath(); path.lineWidth = 0.6
-            path.move(to: CGPoint(x: 0, y: side - 0.5)); path.addLine(to: CGPoint(x: side, y: side - 0.5))
-            if paper == "grid" { path.move(to: CGPoint(x: side - 0.5, y: 0)); path.addLine(to: CGPoint(x: side - 0.5, y: side)) }
-            path.stroke()
-        }
-        canvas.backgroundColor = UIColor(patternImage: image)
+        canvas.overrideUserInterfaceStyle = tone == "dark" ? .dark : .light
+        canvas.backgroundColor = UIColor(patternImage: paperPattern(paper, tone: tone))
     }
     final class Coordinator: NSObject, PKCanvasViewDelegate {
         var parent: AstraDrawingCanvas
         var loaded = Data()
         var paper = ""
+        var tone = ""
         var commandID: UUID?
         init(parent: AstraDrawingCanvas) { self.parent = parent; commandID = parent.command.id }
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) { publish(canvasView) }

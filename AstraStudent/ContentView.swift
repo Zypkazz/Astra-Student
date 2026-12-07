@@ -36,11 +36,12 @@ private func kyivDate(_ date: Date, pattern: String) -> String {
 }
 
 private enum Screen: String, CaseIterable {
-    case home = "Головна", university = "Пари", trains = "Потяги", classroom = "Класи", settings = "Налаштування"
+    case home = "Головна", university = "Пари", partTime = "Заочне", trains = "Потяги", classroom = "Класи", settings = "Налаштування"
     var icon: String {
         switch self {
         case .home: return "house.fill"
         case .university: return "calendar"
+        case .partTime: return "calendar.badge.clock"
         case .trains: return "tram.fill"
         case .classroom: return "books.vertical.fill"
         case .settings: return "gearshape"
@@ -77,6 +78,7 @@ struct ContentView: View {
                     switch screen {
                     case .home: home
                     case .university: browser("Розклад занять", "https://shedulem.e-u.edu.ua/")
+                    case .partTime: browser("Заочне навчання", "https://eu-part-time-study.netlify.app/?v=5")
                     case .trains: trains
                     case .classroom: browser("Google Classroom", "https://classroom.google.com/", classroom: true)
                     case .settings: settings
@@ -113,7 +115,7 @@ struct ContentView: View {
                 HStack {
                     Text("ASTRA").font(.system(size:36,weight:.black,design:.rounded)).tracking(2)
                     Spacer()
-                    Text("0.3 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("0.4 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }.padding(.top,20)
                 TimelineView(.everyMinute) { context in
                     Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
@@ -121,6 +123,7 @@ struct ContentView: View {
                 tile("01 / УНІВЕРСИТЕТ","Розклад занять","Європейський університет",.university)
                 tile("02 / ТРАНСПОРТ","Київ ↔ Буча","Усі станції · розклад",.trains)
                 tile("03 / НАВЧАННЯ","Google Classroom","Завдання та курси",.classroom)
+                tile("04 / УНІВЕРСИТЕТ","Заочне навчання","Додатковий сайт університету",.partTime)
             }.padding(.horizontal,18)
         }
     }
@@ -213,7 +216,7 @@ struct ContentView: View {
                     wallpaper = nil
                     try? FileManager.default.removeItem(at:wallpaperURL)
                 }
-                Text("ASTRA STUDENT 0.3 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.4 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }

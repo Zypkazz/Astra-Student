@@ -36,7 +36,7 @@ private func kyivDate(_ date: Date, pattern: String) -> String {
 }
 
 private enum Screen: String, CaseIterable {
-    case home = "Головна", university = "Пари", partTime = "Заочне", trains = "Потяги", transit = "Маршрути", classroom = "Класи", settings = "Налаштування"
+    case home = "Головна", university = "Пари", partTime = "Заочне", trains = "Потяги", transit = "Маршрути", classroom = "Класи", notes = "Нотатки", assistant = "ШІ", settings = "Налаштування"
     var icon: String {
         switch self {
         case .home: return "house.fill"
@@ -45,12 +45,15 @@ private enum Screen: String, CaseIterable {
         case .trains: return "tram.fill"
         case .transit: return "map.fill"
         case .classroom: return "books.vertical.fill"
+        case .notes: return "note.text"
+        case .assistant: return "sparkles"
         case .settings: return "gearshape"
         }
     }
 }
 struct ContentView: View {
     @State private var screen: Screen = .home
+    @StateObject private var notesStore = AstraNotesStore()
     @AppStorage("astraDisplayName") private var displayName = ""
     @State private var nameDraft = ""
     @State private var showNamePrompt = false
@@ -160,6 +163,8 @@ struct ContentView: View {
         case .trains: trains.frame(maxWidth: tablet ? 940 : .infinity)
         case .transit: TransitView(accent: accent, glass: glass)
         case .classroom: browser("Google Classroom", classroomAddress, classroom: true)
+        case .notes: AstraNotesView(accent: accent, store: notesStore)
+        case .assistant: AstraAssistantView(accent: accent)
         case .settings: settings.frame(maxWidth: tablet ? 760 : .infinity)
         }
     }
@@ -167,8 +172,10 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("ASTRA").font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
                 .padding(.horizontal, 12).padding(.top, 16)
-            Text("STUDENT 0.15").font(.caption.monospaced()).foregroundStyle(.secondary)
+            Text("STUDENT 0.16").font(.caption.monospaced()).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.bottom, 16)
+            ScrollView {
+                VStack(spacing: 6) {
             ForEach(Screen.allCases, id: \.self) { s in
                 Button { navigate(s) } label: {
                     HStack(spacing: 12) {
@@ -182,6 +189,8 @@ struct ContentView: View {
                 }.buttonStyle(.plain)
                 .accessibilityAddTraits(screen == s ? .isSelected : [])
             }
+                }
+            }.scrollIndicators(.hidden)
             Spacer(minLength: 8)
             if !displayName.isEmpty {
                 Label(displayName, systemImage: "person.crop.circle")
@@ -194,24 +203,31 @@ struct ContentView: View {
         .background { panel(radius: 26) }
     }
     private func bottomBar(tablet: Bool) -> some View {
-        HStack(spacing: 0) {
-            ForEach(Screen.allCases, id: \.self) { s in
-                Button { navigate(s) } label: {
-                    VStack(spacing: 5) {
-                        Image(systemName: s.icon).font(.system(size: tablet ? 23 : 17))
-                        Text(s == .settings ? "Опції" : s.rawValue)
-                            .font(.system(size: tablet ? 12 : 8))
-                            .lineLimit(1).minimumScaleFactor(0.7)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .foregroundStyle(screen == s ? accent : .white.opacity(0.55))
-                }.buttonStyle(.plain)
-                .accessibilityAddTraits(screen == s ? .isSelected : [])
+        let primary: [Screen] = [.home, .university, .classroom, .notes]
+        let secondary = Screen.allCases.filter { !primary.contains($0) }
+        return HStack(spacing: 0) {
+            ForEach(primary, id: \.self) { s in
+                Button { navigate(s) } label: { navItem(s.icon, title: s.rawValue, active: screen == s, tablet: tablet) }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(screen == s ? .isSelected : [])
+            }
+            Menu {
+                ForEach(secondary, id: \.self) { s in
+                    Button { navigate(s) } label: { Label(s.rawValue, systemImage: s.icon) }
+                }
+            } label: {
+                navItem(secondary.contains(screen) ? screen.icon : "ellipsis.circle", title: secondary.contains(screen) ? screen.rawValue : "Ще", active: secondary.contains(screen), tablet: tablet)
             }
         }
         .padding(.vertical, 14)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26))
         .padding(.horizontal, tablet ? 20 : 12)
+    }
+    private func navItem(_ icon: String, title: String, active: Bool, tablet: Bool) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: tablet ? 23 : 19))
+            Text(title).font(.system(size: tablet ? 12 : 10)).lineLimit(1).minimumScaleFactor(0.7)
+        }.frame(maxWidth: .infinity).foregroundStyle(active ? accent : .white.opacity(0.55))
     }
     private func home(tablet: Bool) -> some View {
         ScrollView {
@@ -219,7 +235,7 @@ struct ContentView: View {
                 HStack {
                     Text("ASTRA").font(.system(size: tablet ? 44 : 36,weight:.black,design:.rounded)).tracking(2)
                     Spacer()
-                    Text("0.15").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("0.16").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }.padding(.top, tablet ? 18 : 32)
                 TimelineView(.everyMinute) { context in
                     Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
@@ -244,6 +260,8 @@ struct ContentView: View {
                         tile("03 / НАВЧАННЯ","Google Classroom","Завдання та курси",.classroom)
                         tile("04 / УНІВЕРСИТЕТ","Заочне навчання","Додатковий сайт університету",.partTime)
                         tile("05 / ТРАНСПОРТ","Маршрути","Google Maps · зупинки та транспорт",.transit)
+                        tile("06 / НАВЧАННЯ","Нотатки","Текст · малюнки · Apple Pencil",.notes)
+                        tile("07 / НАВЧАННЯ","ШІ-помічник","Gemini · ChatGPT",.assistant)
                     }
                 } else {
                     tile("01 / УНІВЕРСИТЕТ","Розклад занять","Європейський університет",.university)
@@ -251,6 +269,8 @@ struct ContentView: View {
                         tile("03 / НАВЧАННЯ","Google Classroom","Завдання та курси",.classroom)
                         tile("04 / УНІВЕРСИТЕТ","Заочне навчання","Додатковий сайт університету",.partTime)
                         tile("05 / ТРАНСПОРТ","Маршрути","Google Maps · зупинки та транспорт",.transit)
+                        tile("06 / НАВЧАННЯ","Нотатки","Текст · малюнки · Apple Pencil",.notes)
+                        tile("07 / НАВЧАННЯ","ШІ-помічник","Gemini · ChatGPT",.assistant)
                 }
             }.padding(.horizontal, tablet ? 24 : 18)
                 .padding(.bottom, 20)
@@ -410,7 +430,7 @@ struct ContentView: View {
                 } label: {
                     Label("Скинути оформлення", systemImage: "arrow.counterclockwise")
                 }.font(.subheadline)
-                Text("ASTRA STUDENT 0.15 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.16 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }

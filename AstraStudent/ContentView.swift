@@ -3,7 +3,7 @@ import WebKit
 import UIKit
 import PhotosUI
 
-private struct RailStation: Identifiable {
+struct RailStation: Identifiable {
     let id: String
     let name: String
     static let all: [RailStation] = [
@@ -113,7 +113,7 @@ struct ContentView: View {
                 HStack {
                     Text("ASTRA").font(.system(size:36,weight:.black,design:.rounded)).tracking(2)
                     Spacer()
-                    Text("0.2 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("0.3 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }.padding(.top,20)
                 TimelineView(.everyMinute) { context in
                     Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
@@ -188,12 +188,10 @@ struct ContentView: View {
                 if railFrom == railTo {
                     Text("Оберіть різні станції.").foregroundStyle(.secondary)
                     Spacer()
-                } else if let url = URL(string: "https://reiky.app/stations/\(railFrom)/\(railTo)") {
-                    Text("Сьогодні · дні курсування в розкладі").font(.caption).foregroundStyle(.secondary)
-                    WebPage(url: url, railDay: kyivCalendar.component(.weekday, from: context.date))
-                        .id(url.absoluteString + kyivDate(context.date, pattern: "yyyy-MM-dd") + railRefresh.uuidString)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
-                    Link("Відкрити джерело розкладу", destination: url).font(.caption)
+                } else {
+                    RailScheduleView(from: railFrom, to: railTo)
+                        .id(railFrom + "/" + railTo + kyivDate(context.date, pattern: "yyyy-MM-dd") + railRefresh.uuidString)
+
                 }
             }.padding(.horizontal, 12).padding(.top, 12)
         }
@@ -215,7 +213,7 @@ struct ContentView: View {
                     wallpaper = nil
                     try? FileManager.default.removeItem(at:wallpaperURL)
                 }
-                Text("ASTRA STUDENT 0.2 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.3 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }
@@ -223,7 +221,6 @@ struct ContentView: View {
 private struct WebPage: UIViewRepresentable {
     let url: URL
     var classroom = false
-    var railDay: Int? = nil
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         if classroom {
@@ -254,48 +251,11 @@ private struct WebPage: UIViewRepresentable {
             """#
             config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
-        if let day = railDay {
-            let script = #"""
-            (() => {
-                const day = \#(day);
-                const days = {'нд.':1,'пн.':2,'вт.':3,'ср.':4,'чт.':5,"пт.":6,'сб.':7};
-                function match(value) {
-                    const text = value.trim().toLowerCase();
-                    if (text === 'щоденно') return true;
-                    if (text.includes('інший варіант')) return null;
-                    const m = text.match(/^(крім|по)\s+(.+)$/);
-                    if (!m) return null;
-                    const values = m[2].split(',').map(v=>v.trim());
-                    if (!values.length || values.some(v=>!(v in days))) return null;
-                    const includes = values.some(v=>days[v]===day);
-                    return m[1] === 'крім' ? !includes : includes;
-                }
-                function apply() {
-                    document.querySelectorAll('table').forEach(table => {
-                        const headers = Array.from(table.querySelectorAll('thead th'));
-                        const idx = headers.findIndex(th => /курсує|дні курсування/i.test(th.textContent));
-                        if (idx < 0) return;
-                        table.querySelectorAll('tbody tr').forEach(row => {
-                            const cell = row.cells[idx];
-                            if (!cell) return;
-                            const result = match(cell.innerText);
-                            if (result === false) row.style.display = 'none';
-                            else if (result === true) row.style.removeProperty('display');
-                        });
-                    });
-                }
-                apply();
-                setTimeout(apply, 500);
-                setTimeout(apply, 2000);
-            })();
-            """#
-            config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        }
         let view = WKWebView(frame: .zero, configuration: config)
         view.allowsBackForwardNavigationGestures = !classroom
         view.scrollView.delaysContentTouches = false
         view.scrollView.canCancelContentTouches = true
-        view.load(URLRequest(url: url, cachePolicy: railDay == nil ? .useProtocolCachePolicy : .reloadIgnoringLocalCacheData))
+        view.load(URLRequest(url: url))
         return view
     }
     func updateUIView(_ view: WKWebView, context: Context) {}

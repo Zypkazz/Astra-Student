@@ -59,9 +59,9 @@ jobs:
           PY
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/AstraStudent.app Payload/
-          zip -qr AstraStudent-0.17-universal.ipa Payload
+          zip -qr AstraStudent-0.18-universal.ipa Payload
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
           name: AstraStudent-unsigned-IPA
-          path: AstraStudent-0.17-universal.ipa
+          path: AstraStudent-0.18-universal.ipa

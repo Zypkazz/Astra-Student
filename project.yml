@@ -11,7 +11,7 @@ settings:
     INFOPLIST_KEY_UILaunchScreen_Generation: YES
     INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 'Щоб встановити власні шпалери у Astra Student.'
     MARKETING_VERSION: '0.10'
-    CURRENT_PROJECT_VERSION: '10'
+    CURRENT_PROJECT_VERSION: '11'
 targets:
   AstraStudent:
     type: application

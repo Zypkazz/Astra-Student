@@ -36,13 +36,14 @@ private func kyivDate(_ date: Date, pattern: String) -> String {
 }
 
 private enum Screen: String, CaseIterable {
-    case home = "Головна", university = "Пари", partTime = "Заочне", trains = "Потяги", classroom = "Класи", settings = "Налаштування"
+    case home = "Головна", university = "Пари", partTime = "Заочне", trains = "Потяги", transit = "Маршрути", classroom = "Класи", settings = "Налаштування"
     var icon: String {
         switch self {
         case .home: return "house.fill"
         case .university: return "calendar"
         case .partTime: return "calendar.badge.clock"
         case .trains: return "tram.fill"
+        case .transit: return "map.fill"
         case .classroom: return "books.vertical.fill"
         case .settings: return "gearshape"
         }
@@ -157,6 +158,7 @@ struct ContentView: View {
         case .university: browser("Розклад занять", "https://shedulem.e-u.edu.ua/", universityStyle: true)
         case .partTime: browser("Заочне навчання", "https://eu-part-time-study.netlify.app/?v=5")
         case .trains: trains.frame(maxWidth: tablet ? 940 : .infinity)
+        case .transit: TransitView(accent: accent, glass: glass)
         case .classroom: browser("Google Classroom", classroomAddress, classroom: true)
         case .settings: settings.frame(maxWidth: tablet ? 760 : .infinity)
         }
@@ -165,7 +167,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("ASTRA").font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
                 .padding(.horizontal, 12).padding(.top, 16)
-            Text("STUDENT 0.12").font(.caption.monospaced()).foregroundStyle(.secondary)
+            Text("STUDENT 0.13").font(.caption.monospaced()).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.bottom, 16)
             ForEach(Screen.allCases, id: \.self) { s in
                 Button { navigate(s) } label: {
@@ -196,9 +198,9 @@ struct ContentView: View {
             ForEach(Screen.allCases, id: \.self) { s in
                 Button { navigate(s) } label: {
                     VStack(spacing: 5) {
-                        Image(systemName: s.icon).font(.system(size: tablet ? 23 : 18))
+                        Image(systemName: s.icon).font(.system(size: tablet ? 23 : 17))
                         Text(s == .settings ? "Опції" : s.rawValue)
-                            .font(.system(size: tablet ? 12 : 9))
+                            .font(.system(size: tablet ? 12 : 8))
                             .lineLimit(1).minimumScaleFactor(0.7)
                     }
                     .frame(maxWidth: .infinity)
@@ -217,7 +219,7 @@ struct ContentView: View {
                 HStack {
                     Text("ASTRA").font(.system(size: tablet ? 44 : 36,weight:.black,design:.rounded)).tracking(2)
                     Spacer()
-                    Text("0.12").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("0.13").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }.padding(.top, tablet ? 18 : 32)
                 TimelineView(.everyMinute) { context in
                     Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
@@ -241,12 +243,14 @@ struct ContentView: View {
                         tile("02 / ТРАНСПОРТ","Київ ↔ Буча","Усі станції · розклад",.trains)
                         tile("03 / НАВЧАННЯ","Google Classroom","Завдання та курси",.classroom)
                         tile("04 / УНІВЕРСИТЕТ","Заочне навчання","Додатковий сайт університету",.partTime)
+                        tile("05 / ТРАНСПОРТ","Маршрути","Зупинки поруч · громадський транспорт",.transit)
                     }
                 } else {
                     tile("01 / УНІВЕРСИТЕТ","Розклад занять","Європейський університет",.university)
                         tile("02 / ТРАНСПОРТ","Київ ↔ Буча","Усі станції · розклад",.trains)
                         tile("03 / НАВЧАННЯ","Google Classroom","Завдання та курси",.classroom)
                         tile("04 / УНІВЕРСИТЕТ","Заочне навчання","Додатковий сайт університету",.partTime)
+                        tile("05 / ТРАНСПОРТ","Маршрути","Зупинки поруч · громадський транспорт",.transit)
                 }
             }.padding(.horizontal, tablet ? 24 : 18)
                 .padding(.bottom, 20)
@@ -260,7 +264,7 @@ struct ContentView: View {
                 HStack {
                     Text(label).font(.caption2.monospaced())
                     Spacer()
-                    Image(systemName:destination.icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(accent).padding(10).background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                    Image(systemName:destination.icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(accent).padding(10).background(accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
                 }.foregroundStyle(.white.opacity(0.6))
                 Text(title).font(.system(size:25,weight:.bold,design:.rounded)).lineLimit(2).minimumScaleFactor(0.75)
                 HStack {
@@ -406,7 +410,7 @@ struct ContentView: View {
                 } label: {
                     Label("Скинути оформлення", systemImage: "arrow.counterclockwise")
                 }.font(.subheadline)
-                Text("ASTRA STUDENT 0.12 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.13 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }

@@ -115,7 +115,7 @@ struct ContentView: View {
                 HStack {
                     Text("ASTRA").font(.system(size:36,weight:.black,design:.rounded)).tracking(2)
                     Spacer()
-                    Text("0.7 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("0.8 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }.padding(.top,20)
                 TimelineView(.everyMinute) { context in
                     Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
@@ -216,7 +216,7 @@ struct ContentView: View {
                     wallpaper = nil
                     try? FileManager.default.removeItem(at:wallpaperURL)
                 }
-                Text("ASTRA STUDENT 0.7 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.8 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }
@@ -263,53 +263,194 @@ private struct WebPage: UIViewRepresentable {
             let script = #"""
             (() => {
                 if (location.hostname !== 'classroom.google.com') return;
-                const isHome = () => {
-                    const p = location.pathname.replace(/\/+$/, '');
-                    return p === '' || /^(?:\/u\/\d+)?(?:\/h)?$/.test(p);
-                };
-                const control = el => el instanceof Element && !!el.closest('input,textarea,select,[contenteditable="true"],[role="textbox"]');
-                const sync = () => {
-                    if (!document.documentElement) return;
-                    document.documentElement.classList.toggle('astra-course-home', isHome());
-                    if (!document.getElementById('astra-scroll-lock-style')) {
-                        const st = document.createElement('style');
-                        st.id = 'astra-scroll-lock-style';
-                        st.textContent = '.astra-course-home, .astra-course-home body, .astra-course-home body * { touch-action: pan-y pinch-zoom !important; -webkit-user-drag: none !important; }';
-                        document.documentElement.appendChild(st);
+                const root = () => document.documentElement;
+                const home = () => /^(?:\/u\/\d+)?(?:\/h)?\/?$/.test(location.pathname);
+                const courseID = el => {
+                    if (!(el instanceof Element)) return null;
+                    const links = el.matches('a[href]') ? [el] : Array.from(el.querySelectorAll('a[href]'));
+                    const ids = new Set();
+                    for (const a of links) {
+                        try {
+                            const u = new URL(a.href, location.href);
+                            const m = u.pathname.match(/\/c\/([^/]+)/);
+                            if (u.hostname === location.hostname && m) ids.add(m[1]);
+                        } catch (_) {}
                     }
-                    if (isHome()) {
-                        document.querySelectorAll('[draggable="true"]').forEach(el => el.setAttribute('draggable','false'));
+                    return ids.size === 1 ? [...ids][0] : null;
+                };
+                const accountKey = () => 'astra.course-order.v2.' + (location.pathname.match(/\/u\/(\d+)/)?.[1] || '0');
+                const interactive = el => el instanceof Element && !!el.closest('button,input,textarea,select,[role="button"],[role="menuitem"],[contenteditable="true"]');
+                let groups = [], touch = null, timer = null, frame = 0, suppressUntil = 0;
+                const style = () => {
+                    if (!root() || document.getElementById('astra-classroom-v8')) return;
+                    const s = document.createElement('style');
+                    s.id = 'astra-classroom-v8';
+                    s.textContent = [
+                        ':root { color-scheme: dark !important; background: #08090b !important; color: #efeff2 !important; }',
+                        'body, main, [role="main"], header, [role="banner"], nav, [role="navigation"] { background-color: #08090b !important; color: #efeff2 !important; }',
+                        '[data-astra-bg="light"] { background-color: #191a1e !important; border-color: #383a40 !important; }',
+                        '[data-astra-fg="dark"] { color: #e9e9ed !important; }',
+                        'input, textarea, select, [role="dialog"], [role="menu"] { background-color: #202126 !important; color: #f1f1f3 !important; }',
+                        'a[data-astra-fg="dark"] { color: #a9c7ff !important; }',
+                        '[data-astra-card] { touch-action: pan-y pinch-zoom !important; -webkit-user-drag: none !important; -webkit-touch-callout: none !important; }',
+                        '[data-astra-card] * { -webkit-user-drag: none !important; -webkit-touch-callout: none !important; }',
+                        '[data-astra-dragging] { outline: 2px solid #a6aaff !important; outline-offset: -2px; opacity: .76 !important; z-index: 8 !important; }',
+                        '[data-astra-target] { outline: 2px dashed #a6aaff !important; outline-offset: -2px; }'
+                    ].join('\n');
+                    root().appendChild(s);
+                };
+                const rgb = str => {
+                    const m = str.match(/^rgba?\(([^)]+)\)/);
+                    if (!m) return null;
+                    const n = m[1].split(/[, /]+/).map(Number);
+                    return n.length >= 3 && n.slice(0,3).every(Number.isFinite) ? n : null;
+                };
+                const light = c => c && (c.length < 4 || c[3] > .7) && Math.min(...c.slice(0,3)) > 195;
+                const dark = c => c && Math.max(...c.slice(0,3)) < 125;
+                function theme() {
+                    if (!document.body) return;
+                    const els = document.body.querySelectorAll('*');
+                    for (let i=0; i<Math.min(els.length,3500); i++) {
+                        const el = els[i];
+                        if (!(el instanceof HTMLElement) || /^(IMG|VIDEO|CANVAS|IFRAME|SCRIPT|STYLE)$/.test(el.tagName)) continue;
+                        const cs = getComputedStyle(el);
+                        if (!el.hasAttribute('data-astra-bg') && light(rgb(cs.backgroundColor)) && cs.backgroundImage === 'none') el.setAttribute('data-astra-bg','light');
+                        if (!el.hasAttribute('data-astra-fg') && dark(rgb(cs.color))) el.setAttribute('data-astra-fg','dark');
                     }
-                };
-                // The web app uses custom drag gestures, not just native HTML draggable elements.
-                // Stop those events before Google handlers see them; keep the browser's own
-                // scrolling and synthesized click, so taps, menus, and links can still work.
-                const gate = e => {
-                    if (!isHome() || control(e.target)) return;
-                    e.stopImmediatePropagation();
-                };
-                const capture = {capture:true, passive:true};
-                for (const name of ['touchstart','touchmove','touchend','touchcancel',
-                    'pointerdown','pointermove','pointerup','pointercancel','mousedown','mousemove','mouseup']) {
-                    window.addEventListener(name, gate, capture);
                 }
-                for (const name of ['dragstart','drag','dragover','drop']) {
-                    window.addEventListener(name, e => {
-                        if (!isHome() || control(e.target)) return;
-                        e.preventDefault();
-                        e.stopImmediatePropagation();
-                    }, {capture:true});
+                function discover() {
+                    if (!home()) return [];
+                    const found = new Map();
+                    for (const a of document.querySelectorAll('a[href*="/c/"]')) {
+                        const id = courseID(a); if (!id) continue;
+                        let candidate = null;
+                        for (let el=a; el && el.parentElement && el!==document.body; el=el.parentElement) {
+                            if (courseID(el) !== id) break;
+                            const p=el.parentElement;
+                            const siblings=Array.from(p.children).filter(n=>courseID(n));
+                            if (siblings.length >= 2 && new Set(siblings.map(courseID)).size===siblings.length) {
+                                candidate=p; break;
+                            }
+                        }
+                        if (candidate && !found.has(candidate)) found.set(candidate, Array.from(candidate.children).map(el=>({el,id:courseID(el)})).filter(c=>c.id));
+                    }
+                    return [...found].map(([parent,cards])=>({parent,cards}));
                 }
-                const boot = () => {
-                    sync();
-                    new MutationObserver(sync).observe(document.documentElement,{
-                        childList:true,subtree:true,attributes:true,attributeFilter:['draggable']
+                function stored() {
+                    try { const v=JSON.parse(localStorage.getItem(accountKey())||'[]'); return Array.isArray(v)?v:[]; } catch (_) { return []; }
+                }
+                function ordered(g) {
+                    const saved=stored();
+                    return g.cards.slice().sort((a,b)=>{
+                        const ai=saved.indexOf(a.id),bi=saved.indexOf(b.id);
+                        return (ai<0?10000+g.cards.indexOf(a):ai)-(bi<0?10000+g.cards.indexOf(b):bi);
                     });
-                    window.addEventListener('popstate', sync);
-                    window.addEventListener('hashchange', sync);
+                }
+                function applyOrder(g) {
+                    const display=getComputedStyle(g.parent).display;
+                    if (!['flex','inline-flex','grid','inline-grid'].includes(display)) {
+                        // Preserve document structure; give the existing list a vertical layout.
+                        g.parent.style.setProperty('display','flex','important');
+                        g.parent.style.setProperty('flex-direction','column','important');
+                    }
+                    ordered(g).forEach((card,i)=>{
+                        card.el.setAttribute('data-astra-card',card.id);
+                        card.el.style.setProperty('order',String(i),'important');
+                    });
+                }
+                function sync() {
+                    style(); theme();
+                    if (!home() || touch) return;
+                    groups=discover();
+                    groups.forEach(applyOrder);
+                }
+                function queue() { if (!frame) frame=requestAnimationFrame(()=>{frame=0;sync();}); }
+                function locate(el) {
+                    for (const g of groups) {
+                        const card=g.cards.find(c=>c.el===el || c.el.contains(el));
+                        if (card) return {g,card};
+                    }
+                    return null;
+                }
+                function cleanup() {
+                    clearTimeout(timer); timer=null;
+                    if (touch) {
+                        touch.card.el.removeAttribute('data-astra-dragging');
+                        touch.target?.el.removeAttribute('data-astra-target');
+                    }
+                    touch=null;queue();
+                }
+                function moveOrder(t) {
+                    if (!t.target || t.target.id===t.card.id) return;
+                    const ids=ordered(t.g).map(c=>c.id);
+                    const from=ids.indexOf(t.card.id),to=ids.indexOf(t.target.id);
+                    if (from<0||to<0) return;
+                    ids.splice(from,1);ids.splice(to,0,t.card.id);
+                    try { const previous=stored().filter(id=>!ids.includes(id));localStorage.setItem(accountKey(),JSON.stringify(ids.concat(previous))); } catch (_) {}
+                    // Apply immediately even if local storage is unavailable.
+                    ids.forEach((id,i)=>t.g.cards.find(c=>c.id===id)?.el.style.setProperty('order',String(i),'important'));
+                }
+                window.addEventListener('touchstart', e=>{
+                    if (!home() || e.touches.length!==1 || interactive(e.target)) return;
+                    const match=locate(e.target);
+                    // Suppress Google's custom reorder on the course home, even if its DOM changes.
+                    e.stopImmediatePropagation();
+                    if (!match) return;
+                    cleanup();
+                    const p=e.touches[0];
+                    touch={...match,x:p.clientX,y:p.clientY,armed:false,target:null};
+                    timer=setTimeout(()=>{
+                        if (!touch) return;
+                        touch.armed=true;
+                        touch.card.el.setAttribute('data-astra-dragging','');
+                    },500);
+                },{capture:true,passive:true});
+                window.addEventListener('touchmove',e=>{
+                    if (!home() || interactive(e.target)) return;
+                    e.stopImmediatePropagation();
+                    if (!touch || e.touches.length!==1) return;
+                    const p=e.touches[0];
+                    if (!touch.armed) {
+                        if (Math.hypot(p.clientX-touch.x,p.clientY-touch.y)>9) cleanup();
+                        return;
+                    }
+                    if (e.cancelable) e.preventDefault();
+                    const hovered=touch.g.cards.find(c=>{
+                        const r=c.el.getBoundingClientRect();
+                        return p.clientX>=r.left-12&&p.clientX<=r.right+12&&p.clientY>=r.top&&p.clientY<=r.bottom;
+                    });
+                    if (touch.target!==hovered) {
+                        touch.target?.el.removeAttribute('data-astra-target');
+                        touch.target=hovered||null;
+                        if (hovered && hovered.id!==touch.card.id) hovered.el.setAttribute('data-astra-target','');
+                    }
+                    if(p.clientY<85) window.scrollBy(0,-12);
+                    else if(p.clientY>innerHeight-85) window.scrollBy(0,12);
+                },{capture:true,passive:false});
+                window.addEventListener('touchend',e=>{
+                    if (!home() || interactive(e.target)) return;
+                    e.stopImmediatePropagation();
+                    if (touch?.armed) {
+                        if(e.cancelable)e.preventDefault();
+                        suppressUntil=Date.now()+700;
+                        moveOrder(touch);
+                    }
+                    cleanup();
+                },{capture:true,passive:false});
+                window.addEventListener('touchcancel',cleanup,{capture:true,passive:true});
+                for (const name of ['pointerdown','pointermove','pointerup','pointercancel','mousedown','mousemove','mouseup']) {
+                    window.addEventListener(name,e=>{if(home()&&!interactive(e.target))e.stopImmediatePropagation();},{capture:true,passive:true});
+                }
+                window.addEventListener('dragstart',e=>{if(home()&&!interactive(e.target)){e.preventDefault();e.stopImmediatePropagation();}},{capture:true});
+                window.addEventListener('contextmenu',e=>{if(home()&&locate(e.target)){e.preventDefault();e.stopImmediatePropagation();}},{capture:true});
+                window.addEventListener('click',e=>{if(home()&&Date.now()<suppressUntil){e.preventDefault();e.stopImmediatePropagation();}},{capture:true});
+                const boot=()=>{
+                    sync();
+                    new MutationObserver(queue).observe(root(),{subtree:true,childList:true});
+                    window.addEventListener('popstate',queue);
+                    window.addEventListener('hashchange',queue);
                 };
-                if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, {once:true});
-                else boot();
+                if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
             })();
             """#
             config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -318,7 +459,12 @@ private struct WebPage: UIViewRepresentable {
         view.allowsBackForwardNavigationGestures = !classroom
         view.scrollView.delaysContentTouches = classroom
         view.scrollView.canCancelContentTouches = true
-        if classroom { view.scrollView.isDirectionalLockEnabled = true }
+        if classroom {
+            view.scrollView.isDirectionalLockEnabled = true
+            view.isOpaque = false
+            view.backgroundColor = .black
+            view.scrollView.backgroundColor = .black
+        }
         view.load(URLRequest(url: url))
         return view
     }

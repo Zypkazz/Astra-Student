@@ -54,6 +54,24 @@ struct ContentView: View {
     @State private var nameDraft = ""
     @State private var showNamePrompt = false
     @State private var classroomAddress = "https://classroom.google.com/"
+    @AppStorage("astraTodoAddress") private var todoAddress = "https://classroom.google.com/u/0/a/not-turned-in/all"
+    @AppStorage("astraAccent") private var accentName = "violet"
+    @AppStorage("astraGlass") private var glass = true
+    @AppStorage("astraAnimations") private var effects = true
+    @AppStorage("astraHaptics") private var haptics = true
+    @AppStorage("astraCompactCards") private var compactCards = false
+    @AppStorage("astraShowTomorrow") private var showTomorrow = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var accent: Color {
+        switch accentName {
+        case "blue": return Color(red: 0.39, green: 0.70, blue: 1)
+        case "mint": return Color(red: 0.37, green: 0.88, blue: 0.73)
+        case "amber": return Color(red: 1, green: 0.72, blue: 0.38)
+        case "white": return .white
+        default: return Color(red: 0.72, green: 0.67, blue: 1)
+        }
+    }
+    private var motion: Animation? { effects && !reduceMotion ? .spring(response: 0.33, dampingFraction: 0.84) : nil }
     @AppStorage("panelOpacity") private var opacity = 0.65
     @AppStorage("backgroundDim") private var dim = 0.35
     @AppStorage("backgroundBlur") private var blur = 0.0
@@ -73,6 +91,9 @@ struct ContentView: View {
                     LinearGradient(colors: [.init(red: 0.23, green: 0.25, blue: 0.29), .black], startPoint: .topTrailing, endPoint: .bottomLeading)
                     if let wallpaper {
                         Image(uiImage: wallpaper).resizable().scaledToFill().frame(width:g.size.width,height:g.size.height).clipped().blur(radius:blur)
+                    }
+                    if effects && wallpaper == nil {
+                        RadialGradient(colors: [accent.opacity(0.23), .clear], center: .topTrailing, startRadius: 10, endRadius: max(g.size.width, g.size.height) * 0.72)
                     }
                     Color.black.opacity(dim)
                 }
@@ -100,7 +121,7 @@ struct ContentView: View {
                     .safeAreaPadding(.top, 8)
                 }
             }
-        }.tint(.white)
+        }.tint(accent)
         .task {
             wallpaper = UIImage(contentsOfFile: wallpaperURL.path)
             if displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { showNamePrompt = true }
@@ -119,7 +140,8 @@ struct ContentView: View {
         }
     }
     private func navigate(_ destination: Screen) {
-        withAnimation(.easeInOut(duration: 0.18)) {
+        if haptics && screen != destination { UISelectionFeedbackGenerator().selectionChanged() }
+        withAnimation(motion) {
             if destination == .classroom && screen != .classroom {
                 classroomAddress = "https://classroom.google.com/"
             }
@@ -140,7 +162,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("ASTRA").font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
                 .padding(.horizontal, 12).padding(.top, 16)
-            Text("STUDENT 0.11").font(.caption.monospaced()).foregroundStyle(.secondary)
+            Text("STUDENT 0.12").font(.caption.monospaced()).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.bottom, 16)
             ForEach(Screen.allCases, id: \.self) { s in
                 Button { navigate(s) } label: {
@@ -150,8 +172,8 @@ struct ContentView: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 12).padding(.vertical, 14)
-                    .foregroundStyle(screen == s ? .white : .white.opacity(0.65))
-                    .background(screen == s ? Color.white.opacity(0.13) : Color.clear, in: RoundedRectangle(cornerRadius: 14))
+                    .foregroundStyle(screen == s ? accent : .white.opacity(0.65))
+                    .background(screen == s ? accent.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 14))
                 }.buttonStyle(.plain)
                 .accessibilityAddTraits(screen == s ? .isSelected : [])
             }
@@ -164,7 +186,7 @@ struct ContentView: View {
         }
         .padding(12)
         .frame(maxHeight: .infinity, alignment: .topLeading)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26))
+        .background { panel(radius: 26) }
     }
     private func bottomBar(tablet: Bool) -> some View {
         HStack(spacing: 0) {
@@ -177,7 +199,7 @@ struct ContentView: View {
                             .lineLimit(1).minimumScaleFactor(0.7)
                     }
                     .frame(maxWidth: .infinity)
-                    .foregroundStyle(screen == s ? .white : .white.opacity(0.45))
+                    .foregroundStyle(screen == s ? accent : .white.opacity(0.55))
                 }.buttonStyle(.plain)
                 .accessibilityAddTraits(screen == s ? .isSelected : [])
             }
@@ -192,7 +214,7 @@ struct ContentView: View {
                 HStack {
                     Text("ASTRA").font(.system(size: tablet ? 44 : 36,weight:.black,design:.rounded)).tracking(2)
                     Spacer()
-                    Text("0.11").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("0.12").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }.padding(.top, tablet ? 18 : 32)
                 TimelineView(.everyMinute) { context in
                     Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
@@ -201,12 +223,14 @@ struct ContentView: View {
                     Text("Вітаю, \(displayName)!").font(.system(size: 25, weight: .bold, design: .rounded))
                         .foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
                 }
+                if showTomorrow {
                 TimelineView(.everyMinute) { context in
                     let tomorrow = kyivCalendar.date(byAdding: .day, value: 1, to: kyivCalendar.startOfDay(for: context.date)) ?? context.date
-                    TomorrowAssignments(tomorrow: tomorrow) {
-                        classroomAddress = "https://classroom.google.com/a/not-turned-in/all"
-                        screen = .classroom
+                    TomorrowAssignments(tomorrow: tomorrow, todoAddress: todoAddress, accent: accent, glass: glass) { address in
+                        classroomAddress = address
+                        withAnimation(motion) { screen = .classroom }
                     }.id(kyivDate(tomorrow, pattern: "yyyy-MM-dd"))
+                }
                 }
                 if tablet {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
@@ -228,12 +252,12 @@ struct ContentView: View {
         }
     }
     private func tile(_ label:String,_ title:String,_ note:String,_ destination:Screen) -> some View {
-        Button { if destination == .classroom { classroomAddress = "https://classroom.google.com/" }; screen = destination } label: {
+        Button { navigate(destination) } label: {
             VStack(alignment:.leading,spacing:12) {
                 HStack {
                     Text(label).font(.caption2.monospaced())
                     Spacer()
-                    Image(systemName:destination.icon)
+                    Image(systemName:destination.icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(accent).padding(10).background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
                 }.foregroundStyle(.white.opacity(0.6))
                 Text(title).font(.system(size:25,weight:.bold,design:.rounded)).lineLimit(2).minimumScaleFactor(0.75)
                 HStack {
@@ -241,10 +265,15 @@ struct ContentView: View {
                     Spacer()
                     Image(systemName:"arrow.up.right")
                 }
-            }.padding(22).frame(maxWidth:.infinity,minHeight: 145,alignment:.leading)
-                .background(.black.opacity(opacity),in:RoundedRectangle(cornerRadius:23))
-                .overlay(RoundedRectangle(cornerRadius:23).stroke(.white.opacity(0.12)))
-        }.buttonStyle(.plain)
+            }.padding(compactCards ? 15 : 22).frame(maxWidth:.infinity,minHeight: compactCards ? 112 : 154,alignment:.leading)
+                .background { panel(radius: 23) }
+                .overlay(alignment: .topLeading) { Capsule().fill(accent.opacity(0.65)).frame(width: 32, height: 2).padding(.leading, 20).padding(.top, 1) }
+        }.buttonStyle(AstraPressStyle(enabled: effects && !reduceMotion))
+    }
+    private func panel(radius: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: radius)
+            .fill(glass ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.black.opacity(opacity)))
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.white.opacity(0.13), lineWidth: 1) }
     }
     private func browser(_ title:String,_ address:String, classroom: Bool = false, universityStyle: Bool = false) -> some View {
         VStack(spacing:10) {
@@ -253,7 +282,7 @@ struct ContentView: View {
                 Spacer()
                 Link(destination:URL(string:address)!) { Image(systemName:"safari").font(.title2) }
             }.padding(.horizontal,18).padding(.top,14)
-            WebPage(url:URL(string:address)!, classroom: classroom, universityStyle: universityStyle).id(address).clipShape(RoundedRectangle(cornerRadius:16)).padding(.horizontal,10)
+            WebPage(url:URL(string:address)!, classroom: classroom, universityStyle: universityStyle, onTodoAddress: { discovered in if todoAddress != discovered { todoAddress = discovered } }).id(address).clipShape(RoundedRectangle(cornerRadius:16)).padding(.horizontal,10)
         }
     }
     private var trains: some View {
@@ -320,33 +349,109 @@ struct ContentView: View {
     }
     private var settings: some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:22) {
-                Text("Налаштування").font(.largeTitle.bold())
-                Button { nameDraft = displayName; showNamePrompt = true } label: {
-                    Label(displayName.isEmpty ? "Вказати ім’я" : "Ім’я: " + displayName, systemImage: "person.crop.circle")
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Налаштування").font(.largeTitle.bold()).padding(.bottom, 5)
+                settingsGroup("ПРОФІЛЬ", icon: "person.crop.circle") {
+                    Button { nameDraft = displayName; showNamePrompt = true } label: {
+                        Label(displayName.isEmpty ? "Вказати ім’я" : "Ім’я: " + displayName, systemImage: "person")
+                    }
                 }
-                Text("Непрозорість панелей")
-                Slider(value:$opacity,in:0.15...1)
-                Text("Затемнення фону")
-                Slider(value:$dim,in:0...0.9)
-                Text("Розмиття фону")
-                Slider(value:$blur,in:0...30)
-                PhotosPicker(selection:$photo,matching:.images) {
-                    Label("Обрати шпалери",systemImage:"photo")
+                settingsGroup("ОФОРМЛЕННЯ", icon: "paintpalette") {
+                    Text("Акцентний колір").font(.subheadline.weight(.semibold))
+                    Picker("Акцентний колір", selection: $accentName) {
+                        Text("Фіолетовий").tag("violet")
+                        Text("Синій").tag("blue")
+                        Text("М’ятний").tag("mint")
+                        Text("Бурштиновий").tag("amber")
+                        Text("Білий").tag("white")
+                    }.pickerStyle(.menu)
+                    Toggle("Скляні панелі", isOn: $glass)
+                    Toggle("Компактні картки", isOn: $compactCards)
+                    Toggle("Анімації та підсвічування", isOn: $effects)
+                    Toggle("Вібровідгук", isOn: $haptics)
+                    settingSlider("Непрозорість панелей", value: $opacity, range: 0.15...1, suffix: "%", multiplier: 100)
+                    settingSlider("Затемнення фону", value: $dim, range: 0...0.9, suffix: "%", multiplier: 100)
+                    settingSlider("Розмиття фону", value: $blur, range: 0...30, suffix: "", multiplier: 1)
                 }
-                Button("Видалити шпалери") {
-                    wallpaper = nil
-                    try? FileManager.default.removeItem(at:wallpaperURL)
+                settingsGroup("ШПАЛЕРИ", icon: "photo") {
+                    PhotosPicker(selection:$photo,matching:.images) {
+                        Label("Обрати шпалери",systemImage:"photo")
+                    }
+                    Button { wallpaper = nil; try? FileManager.default.removeItem(at: wallpaperURL) } label: {
+                        Label("Видалити шпалери", systemImage: "trash")
+                    }
                 }
-                Text("ASTRA STUDENT 0.11").font(.caption.monospaced()).foregroundStyle(.secondary)
+                settingsGroup("CLASSROOM", icon: "books.vertical") {
+                    Toggle("Завдання на завтра на головній", isOn: $showTomorrow)
+                    Picker("Обліковий запис Google", selection: $todoAddress) {
+                        ForEach(0..<5) { account in
+                            Text("Обліковий запис " + String(account + 1)).tag("https://classroom.google.com/u/" + String(account) + "/a/not-turned-in/all")
+                        }
+                        if !todoAddress.hasSuffix("/a/not-turned-in/all") {
+                            Text("Автоматично знайдений").tag(todoAddress)
+                        }
+                    }.pickerStyle(.menu)
+                    Button { classroomAddress = todoAddress; screen = .classroom } label: {
+                        Label("Перевірити список завдань", systemImage: "arrow.up.right")
+                    }
+                    Text("Astra читає список у вашій сесії Google на пристрої. Якщо обліковий запис не той, оберіть інший.").font(.caption).foregroundStyle(.secondary)
+                }
+                Button {
+                    accentName = "violet"; glass = true; effects = true; haptics = true
+                    compactCards = false; opacity = 0.65; dim = 0.35; blur = 0
+                } label: {
+                    Label("Скинути оформлення", systemImage: "arrow.counterclockwise")
+                }.font(.subheadline)
+                Text("ASTRA STUDENT 0.12 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
+    }
+    private func settingsGroup<Content: View>(_ title: String, icon: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label(title, systemImage: icon).font(.caption.weight(.semibold)).foregroundStyle(accent)
+            content()
+        }.padding(18).frame(maxWidth: .infinity, alignment: .leading).background { panel(radius: 22) }
+    }
+    private func settingSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, suffix: String, multiplier: Double) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title).font(.subheadline)
+                Spacer()
+                Text(String(Int(value.wrappedValue * multiplier)) + suffix).font(.caption.monospaced()).foregroundStyle(.secondary)
+            }
+            Slider(value: value, in: range)
+        }
+    }
+
+}
+private struct AstraPressStyle: ButtonStyle {
+    let enabled: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.scaleEffect(enabled && configuration.isPressed ? 0.975 : 1)
+            .opacity(configuration.isPressed ? 0.87 : 1)
+            .animation(enabled ? .easeOut(duration: 0.15) : nil, value: configuration.isPressed)
     }
 }
 private struct WebPage: UIViewRepresentable {
     let url: URL
     var classroom = false
     var universityStyle = false
+    var onTodoAddress: (String) -> Void = { _ in }
+    func makeCoordinator() -> Coordinator { Coordinator(onTodoAddress: onTodoAddress) }
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        let onTodoAddress: (String) -> Void
+        init(onTodoAddress: @escaping (String) -> Void) { self.onTodoAddress = onTodoAddress }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard let url = webView.url, url.host == "classroom.google.com" else { return }
+            let parts = url.pathComponents
+            if let i = parts.firstIndex(of: "u"), parts.indices.contains(i + 1), let index = Int(parts[i+1]) {
+                onTodoAddress("https://classroom.google.com/u/\(index)/a/not-turned-in/all")
+            }
+            webView.evaluateJavaScript(#"Array.from(document.querySelectorAll('a[href]')).map(a=>a.href).find(h=>h.includes('/not-turned-in/')||h.includes('/assigned'))||''"#) { [weak self] value, _ in
+                if let value = value as? String, let found = URL(string: value), found.host == "classroom.google.com" { self?.onTodoAddress(value) }
+            }
+        }
+    }
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         if universityStyle {
@@ -592,6 +697,7 @@ private struct WebPage: UIViewRepresentable {
         view.scrollView.delaysContentTouches = classroom
         view.scrollView.canCancelContentTouches = true
         if classroom {
+            view.navigationDelegate = context.coordinator
             view.scrollView.isDirectionalLockEnabled = true
             view.isOpaque = false
             view.backgroundColor = .black

@@ -48,15 +48,16 @@ jobs:
           from pathlib import Path
           p = plistlib.loads(Path("build/Build/Products/Release-iphoneos/AstraStudent.app/Info.plist").read_bytes())
           assert set(p["UIDeviceFamily"]) == {1, 2}, p["UIDeviceFamily"]
+          assert p.get("NSLocationWhenInUseUsageDescription"), "Missing foreground location purpose"
           orientations = p.get("UISupportedInterfaceOrientations~ipad", p.get("UISupportedInterfaceOrientations", []))
           assert {"UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"}.issubset(orientations), orientations
           print("Universal iPhone/iPad app; iPad orientations:", orientations)
           PY
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/AstraStudent.app Payload/
-          zip -qr AstraStudent-0.12-universal.ipa Payload
+          zip -qr AstraStudent-0.13-universal.ipa Payload
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
           name: AstraStudent-unsigned-IPA
-          path: AstraStudent-0.12-universal.ipa
+          path: AstraStudent-0.13-universal.ipa

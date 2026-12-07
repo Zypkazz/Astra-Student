@@ -167,7 +167,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("ASTRA").font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
                 .padding(.horizontal, 12).padding(.top, 16)
-            Text("STUDENT 0.13").font(.caption.monospaced()).foregroundStyle(.secondary)
+            Text("STUDENT 0.14").font(.caption.monospaced()).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.bottom, 16)
             ForEach(Screen.allCases, id: \.self) { s in
                 Button { navigate(s) } label: {
@@ -219,7 +219,7 @@ struct ContentView: View {
                 HStack {
                     Text("ASTRA").font(.system(size: tablet ? 44 : 36,weight:.black,design:.rounded)).tracking(2)
                     Spacer()
-                    Text("0.13").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("0.14").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }.padding(.top, tablet ? 18 : 32)
                 TimelineView(.everyMinute) { context in
                     Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
@@ -243,14 +243,14 @@ struct ContentView: View {
                         tile("02 / ТРАНСПОРТ","Київ ↔ Буча","Усі станції · розклад",.trains)
                         tile("03 / НАВЧАННЯ","Google Classroom","Завдання та курси",.classroom)
                         tile("04 / УНІВЕРСИТЕТ","Заочне навчання","Додатковий сайт університету",.partTime)
-                        tile("05 / ТРАНСПОРТ","Маршрути","Зупинки поруч · громадський транспорт",.transit)
+                        tile("05 / ТРАНСПОРТ","Маршрути","Google Maps · зупинки та транспорт",.transit)
                     }
                 } else {
                     tile("01 / УНІВЕРСИТЕТ","Розклад занять","Європейський університет",.university)
                         tile("02 / ТРАНСПОРТ","Київ ↔ Буча","Усі станції · розклад",.trains)
                         tile("03 / НАВЧАННЯ","Google Classroom","Завдання та курси",.classroom)
                         tile("04 / УНІВЕРСИТЕТ","Заочне навчання","Додатковий сайт університету",.partTime)
-                        tile("05 / ТРАНСПОРТ","Маршрути","Зупинки поруч · громадський транспорт",.transit)
+                        tile("05 / ТРАНСПОРТ","Маршрути","Google Maps · зупинки та транспорт",.transit)
                 }
             }.padding(.horizontal, tablet ? 24 : 18)
                 .padding(.bottom, 20)
@@ -410,7 +410,7 @@ struct ContentView: View {
                 } label: {
                     Label("Скинути оформлення", systemImage: "arrow.counterclockwise")
                 }.font(.subheadline)
-                Text("ASTRA STUDENT 0.13 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.14 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }

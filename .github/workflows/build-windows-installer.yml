@@ -1,0 +1,49 @@
+name: Build Astra Windows Installer
+on:
+  push:
+    paths:
+      - 'WindowsInstaller/**'
+      - '.github/workflows/build-windows-installer.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Astra 0.10 IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: AstraStudent-unsigned-IPA
+          run-id: 47892521728
+          github-token: ${{ github.token }}
+          path: payload
+      - name: Get original iLoader and verify SHA256
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest 'https://github.com/nab138/iloader/releases/download/v2.3.1/iloader-windows-x64.exe' -OutFile payload/iloader.exe
+          $hash = (Get-FileHash payload/iloader.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne 'e9b12b42c6669946d60d0faf286ec054c992836f393291a2743b20d6ffffbf23') { throw 'iLoader hash mismatch' }
+          $ipa = Get-ChildItem payload -Filter '*.ipa' -Recurse | Select-Object -First 1
+          if (!$ipa) { throw 'IPA not found' }
+          Copy-Item $ipa.FullName WindowsInstaller/Astra.ipa
+          Copy-Item payload/iloader.exe WindowsInstaller/iloader.exe
+      - name: Compile Windows executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          Push-Location WindowsInstaller
+          & $csc /nologo /target:winexe /platform:x64 /optimize+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /resource:Astra.ipa,Astra.ipa /resource:iloader.exe,iLoader.exe /out:AstraInstaller.exe Program.cs
+          if ($LASTEXITCODE -ne 0) { throw 'C# compilation failed' }
+          $p = Start-Process -FilePath .\AstraInstaller.exe -ArgumentList '--self-test' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'Embedded resource test failed' }
+          Pop-Location
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Astra-Windows-Installer
+          path: WindowsInstaller/AstraInstaller.exe
+          if-no-files-found: error

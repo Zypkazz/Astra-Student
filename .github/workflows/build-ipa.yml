@@ -19,6 +19,10 @@ jobs:
           else
             echo "::warning::Live provider could not be reached from the runner"
           fi
+      - name: Verify Google Maps transit links
+        run: |
+          swiftc AstraStudent/GoogleTransitURLs.swift Tests/GoogleTransitURLCheck.swift -o /tmp/google-transit-check
+          /tmp/google-transit-check
       - name: Check Classroom JavaScript syntax
         run: |
           python3 - <<'PY'
@@ -55,9 +59,9 @@ jobs:
           PY
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/AstraStudent.app Payload/
-          zip -qr AstraStudent-0.13-universal.ipa Payload
+          zip -qr AstraStudent-0.14-universal.ipa Payload
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
           name: AstraStudent-unsigned-IPA
-          path: AstraStudent-0.13-universal.ipa
+          path: AstraStudent-0.14-universal.ipa

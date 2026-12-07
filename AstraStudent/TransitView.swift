@@ -89,7 +89,8 @@ struct TransitView: View {
     @State private var destination = ""
     @State private var mode = "transit"
     @State private var page: GoogleMapsPage?
-    @FocusState private var editing: Bool
+    private enum Field: Hashable { case start, destination }
+    @FocusState private var editing: Field?
     @Environment(\.openURL) private var openURL
 
     private var cleanStart: String { start.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -101,7 +102,7 @@ struct TransitView: View {
 
     private func open(_ url: URL?) {
         guard let url else { return }
-        editing = false
+        editing = nil
         page = GoogleMapsPage(url: url)
     }
     var body: some View {
@@ -124,7 +125,7 @@ struct TransitView: View {
                         if location.locating { ProgressView().tint(accent) }
                     }
                     Button {
-                        editing = false
+                        editing = nil
                         start = ""
                         location.locate()
                     } label: {
@@ -134,7 +135,7 @@ struct TransitView: View {
                     .disabled(location.locating)
                     TextField("Або введіть адресу та місто", text: $start)
                         .textFieldStyle(.roundedBorder)
-                        .focused($editing)
+                        .focused($editing, equals: .start)
                         .onChange(of: start) { _, text in
                             if !text.isEmpty { location.clear() }
                         }
@@ -146,7 +147,7 @@ struct TransitView: View {
                         .font(.headline).foregroundStyle(accent)
                     TextField("Адреса, назва місця або зупинка", text: $destination)
                         .textFieldStyle(.roundedBorder)
-                        .focused($editing)
+                        .focused($editing, equals: .destination)
                         .submitLabel(.go)
                         .onSubmit { open(GoogleTransitURLs.directions(origin: origin, destination: cleanDestination, mode: mode)) }
                     Picker("Спосіб пересування", selection: $mode) {

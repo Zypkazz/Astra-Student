@@ -172,7 +172,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("ASTRA").font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
                 .padding(.horizontal, 12).padding(.top, 16)
-            Text("STUDENT 0.16").font(.caption.monospaced()).foregroundStyle(.secondary)
+            Text("STUDENT 0.17").font(.caption.monospaced()).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.bottom, 16)
             ScrollView {
                 VStack(spacing: 6) {
@@ -235,7 +235,7 @@ struct ContentView: View {
                 HStack {
                     Text("ASTRA").font(.system(size: tablet ? 44 : 36,weight:.black,design:.rounded)).tracking(2)
                     Spacer()
-                    Text("0.16").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("0.17").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }.padding(.top, tablet ? 18 : 32)
                 TimelineView(.everyMinute) { context in
                     Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
@@ -430,7 +430,7 @@ struct ContentView: View {
                 } label: {
                     Label("Скинути оформлення", systemImage: "arrow.counterclockwise")
                 }.font(.subheadline)
-                Text("ASTRA STUDENT 0.16 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.17 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }

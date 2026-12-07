@@ -1,66 +1,66 @@
 import SwiftUI
 import WebKit
 
-private struct RailTrip: Identifiable, Decodable {
-    let id: String
-    let departure: String
-    let arrival: String
-    let duration: String
-    let service: String
-    let days: String
-}
-
 struct RailScheduleView: View {
     let from: String
     let to: String
     @State private var trips: [RailTrip] = []
-    @State private var phase = 0
+    @State private var loading = true
+    @State private var source = ""
+    @State private var fetchedAt: Date?
+    @State private var cached = false
+    @State private var errorText = ""
     @State private var retry = UUID()
-    @State private var showSource = false
+    @State private var sourceSheet = false
 
-    private func slug(_ station: String) -> String {
-        switch station {
+    private struct Snapshot: Codable {
+        let trips: [RailTrip]
+        let date: Date
+        let source: String
+    }
+
+    private func slug(_ s: String) -> String {
+        switch s {
         case "kyiv-pas-prymiskyi": return "kyiv-pas%28prymiskyi%29"
         case "kyiv-pas-pivnichna": return "kyiv-pas%28pivnichna%29"
-        default: return station
+        default: return s
         }
     }
-    private var url: URL {
+    private var primary: URL {
         URL(string: "https://poizdato.net/rozklad-poizdiv/\(slug(from))--\(slug(to))/elektrychky/")!
     }
-    private var backupURL: URL {
-        URL(string: "https://railukraine.com/uk/rozklad-elektrychok/\(from)/\(to)")!
+    private var secondary: URL {
+        URL(string: "https://reiky.app/stations/\(from)/\(to)")!
     }
+    private var cacheKey: String { "rail.v06." + from + "." + to }
+    private var sourceURL: URL { source == "Reiky" ? secondary : primary }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if phase == 0 {
-                ProgressView("Завантаження розкладу…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if phase == 2 {
-                VStack(spacing: 14) {
-                    Image(systemName: "exclamationmark.arrow.trianglehead.counterclockwise.rotate.90")
-                        .font(.largeTitle)
-                    Text("Не вдалося отримати таблицю рейсів").font(.headline)
-                    Text("Перевірте інтернет або відкрийте розклад у джерелі. Це не означає, що рейсів немає.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    Button("Повторити") { phase = 0; trips = []; retry = UUID() }
-                        .buttonStyle(.borderedProminent).tint(.white).foregroundStyle(.black)
-                    Link("Альтернативний розклад", destination: backupURL)
-                }.multilineTextAlignment(.center).padding()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
+        VStack(alignment: .leading, spacing: 10) {
+            if !trips.isEmpty {
+                if cached {
+                    Label("Збережений розклад — перевірте актуальність", systemImage: "clock.arrow.circlepath")
+                        .font(.caption).foregroundStyle(.orange)
+                } else {
+                    Label("Розклад завантажено", systemImage: "checkmark.circle")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if let fetchedAt {
+                    Text("Дані: \(source) · \(fetchedAt.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
                 ScrollView {
                     LazyVStack(spacing: 10) {
-                        Text("Загальний розклад · можливі рейси не щодня. Уточнюйте дату у джерелі.")
+                        Text("Загальний розклад. Деякі рейси курсують не щодня.")
                             .font(.caption).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         ForEach(trips) { trip in
-                            VStack(alignment: .leading, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 9) {
                                 HStack {
                                     Text(trip.departure).font(.title2.bold().monospacedDigit())
                                     Spacer()
+                                    Image(systemName: "arrow.right").foregroundStyle(.secondary)
                                     Text(trip.duration).font(.caption).foregroundStyle(.secondary)
-                                    Image(systemName: "arrow.right").font(.caption)
                                     Spacer()
                                     Text(trip.arrival).font(.title2.bold().monospacedDigit())
                                 }
@@ -69,36 +69,92 @@ struct RailScheduleView: View {
                                     Text(trip.days).font(.caption).foregroundStyle(.secondary)
                                 }
                             }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                                .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 16))
+                                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
                         }
                     }.padding(.vertical, 4)
                 }
+            } else if loading {
+                ProgressView("Завантаження розкладу…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(spacing: 14) {
+                    Image(systemName: "tram").font(.largeTitle)
+                    Text("Не вдалося завантажити рейси").font(.headline)
+                    Text(errorText).font(.footnote).foregroundStyle(.secondary)
+                    Button { retry = UUID() } label: {
+                        Label("Повторити", systemImage: "arrow.clockwise")
+                            .foregroundStyle(.black).padding(10)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                    }.buttonStyle(.plain)
+                    Button("Відкрити розклад у застосунку") { sourceSheet = true }
+                        .buttonStyle(.bordered)
+                    Link("Інший сайт розкладу", destination: secondary)
+                }.multilineTextAlignment(.center).padding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             HStack {
-                Button("Джерело") { showSource = true }
+                Button("Джерело") { sourceSheet = true }
                 Spacer()
-                Link("Інший розклад", destination: backupURL)
+                if loading && !trips.isEmpty { ProgressView().controlSize(.small) }
+                Button { retry = UUID() } label: {
+                    Label("Оновити", systemImage: "arrow.clockwise")
+                }.disabled(loading)
             }.font(.caption).padding(.vertical, 6)
         }
-        .background(alignment: .topLeading) {
-            if phase == 0 {
-                RailTableLoader(url: url) { rows in
-                    trips = rows
-                    phase = rows.isEmpty ? 2 : 1
-                }.id(retry).frame(width: 350, height: 600).opacity(0.01).allowsHitTesting(false).accessibilityHidden(true)
-            }
-        }
-        .sheet(isPresented: $showSource) {
+        .task(id: retry) { await load() }
+        .sheet(isPresented: $sourceSheet) {
             VStack {
                 HStack {
-                    Text("Poizdato").font(.headline)
+                    Text("Розклад").font(.headline)
                     Spacer()
-                    Link(destination: url) { Image(systemName: "safari") }
-                    Button("Готово") { showSource = false }
+                    Link(destination: sourceURL) { Image(systemName: "safari") }
+                    Button("Готово") { sourceSheet = false }
                 }.padding()
-                RailSourceWeb(url: url)
+                RailSourceWeb(url: sourceURL)
             }.presentationDragIndicator(.visible)
         }
+    }
+    @MainActor
+    private func load() async {
+        loading = true
+        errorText = ""
+        if let data = UserDefaults.standard.data(forKey: cacheKey),
+           let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data),
+           !snapshot.trips.isEmpty {
+            trips = snapshot.trips; source = snapshot.source; fetchedAt = snapshot.date; cached = true
+        }
+        let providers = [("Poizdato",primary), ("Reiky",secondary)]
+        var errors: [String] = []
+        for (name,url) in providers {
+            do {
+                var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+                request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+                request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+                request.setValue("uk-UA,uk;q=0.9,en;q=0.5", forHTTPHeaderField: "Accept-Language")
+                let (data,response) = try await URLSession.shared.data(for: request)
+                guard !Task.isCancelled else { return }
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                    errors.append(name + ": HTTP " + String((response as? HTTPURLResponse)?.statusCode ?? 0)); continue
+                }
+                guard let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1251) else {
+                    errors.append(name + ": кодування"); continue
+                }
+                let rows = await Task.detached(priority: .userInitiated) { RailHTML.parse(html) }.value
+                guard !Task.isCancelled else { return }
+                guard !rows.isEmpty else { errors.append(name + ": таблицю не знайдено"); continue }
+                let snapshot = Snapshot(trips: rows, date: Date(), source: name)
+                trips = rows; source = name; fetchedAt = snapshot.date; cached = false
+                if let encoded = try? JSONEncoder().encode(snapshot) { UserDefaults.standard.set(encoded, forKey: cacheKey) }
+                loading = false
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                errors.append(name + ": помилка мережі (" + String((error as NSError).code) + ")")
+            }
+        }
+        guard !Task.isCancelled else { return }
+        errorText = errors.joined(separator: "\n")
+        loading = false
     }
 }
 
@@ -110,96 +166,4 @@ private struct RailSourceWeb: UIViewRepresentable {
         return view
     }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
-}
-
-private struct RailTableLoader: UIViewRepresentable {
-    let url: URL
-    let completion: ([RailTrip]) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(completion: completion) }
-    func makeUIView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        let web = WKWebView(frame: .zero, configuration: config)
-        web.navigationDelegate = context.coordinator
-        web.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
-        context.coordinator.startTimeout()
-        return web
-    }
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
-    static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
-        coordinator.cancel()
-        uiView.stopLoading()
-        uiView.navigationDelegate = nil
-    }
-    final class Coordinator: NSObject, WKNavigationDelegate {
-        let completion: ([RailTrip]) -> Void
-        private var finished = false
-        private var timeout: DispatchWorkItem?
-        init(completion: @escaping ([RailTrip]) -> Void) { self.completion = completion }
-        func startTimeout() {
-            let item = DispatchWorkItem { [weak self] in self?.finish([]) }
-            timeout = item
-            DispatchQueue.main.asyncAfter(deadline: .now() + 25, execute: item)
-        }
-        func cancel() { finished = true; timeout?.cancel() }
-        func finish(_ rows: [RailTrip]) {
-            guard !finished else { return }
-            finished = true
-            timeout?.cancel()
-            completion(rows)
-        }
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            extract(webView, attempts: 5)
-        }
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish([]) }
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finish([]) }
-        func extract(_ web: WKWebView, attempts: Int) {
-            guard !finished else { return }
-            let js = #"""
-            (() => {
-                const result = [], seen = new Set();
-                const time = text => {
-                    const m = text.match(/\b([01]?\d|2[0-3])[.:]([0-5]\d)\b/);
-                    return m ? m[1].padStart(2,'0') + ':' + m[2] : null;
-                };
-                for (const table of document.querySelectorAll('table')) {
-                    const rows = Array.from(table.rows);
-                    const h = rows.findIndex(row => /відправлення/i.test(row.textContent) && /прибуття/i.test(row.textContent) && /номер/i.test(row.textContent));
-                    if (h < 0) continue;
-                    const headers = Array.from(rows[h].cells).map(c => c.textContent.toLowerCase().trim());
-                    const dep = headers.findIndex(t=>t.includes('відправлення'));
-                    const arr = headers.findIndex(t=>t.includes('прибуття'));
-                    const num = headers.findIndex(t=>t.includes('номер'));
-                    const route = headers.findIndex(t=>t.includes('маршрут'));
-                    const dur = headers.findIndex(t=>t.includes('дорозі'));
-                    const days = headers.findIndex(t=>t.includes('графік'));
-                    for (const tr of rows.slice(h+1)) {
-                        const cells = Array.from(tr.cells);
-                        const val = i => i >= 0 && cells[i] ? (cells[i].innerText || cells[i].textContent || '').trim() : '';
-                        const a = time(val(dep)), b = time(val(arr)), number = val(num);
-                        if (!a || !b || !/\d{3,}/.test(number)) continue;
-                        const id = [a,b,number].join('|');
-                        if (seen.has(id)) continue;
-                        seen.add(id);
-                        const notes = days >= 0 && cells[days] ? Array.from(cells[days].querySelectorAll('[title],img[alt]')).map(e=>e.title||e.alt).filter(Boolean).join(' · ') : '';
-                        result.push({id,departure:a,arrival:b,duration:val(dur),service:[number,val(route)].filter(Boolean).join(' · '),days:[val(days),notes].filter(Boolean).join(' · ')});
-                    }
-                }
-                return JSON.stringify(result);
-            })()
-            """#
-            web.evaluateJavaScript(js) { [weak self, weak web] value, _ in
-                guard let self, !self.finished else { return }
-                if let json = value as? String, let data = json.data(using: .utf8),
-                   let rows = try? JSONDecoder().decode([RailTrip].self, from: data), !rows.isEmpty {
-                    self.finish(rows.sorted { $0.departure < $1.departure })
-                } else if attempts > 0, let web {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self, weak web] in
-                        if let web { self?.extract(web, attempts: attempts - 1) }
-                    }
-                } else { self.finish([]) }
-            }
-        }
-    }
 }

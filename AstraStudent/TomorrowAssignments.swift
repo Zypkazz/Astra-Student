@@ -6,11 +6,17 @@ struct TomorrowAssignments: View {
     let openClassroom: () -> Void
     @State private var rows: [Assignment] = []
     @State private var loaded = false
+    @State private var status = "loading"
     @State private var refresh = UUID()
     private struct Assignment: Codable, Identifiable {
         let title: String
         let url: String
-        var id: String { url }
+        let due: String
+        var id: String { url.isEmpty ? title + "|" + due : url }
+    }
+    private struct Result: Decodable {
+        let status: String
+        let rows: [Assignment]
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -23,19 +29,17 @@ struct TomorrowAssignments: View {
             }
             if !rows.isEmpty {
                 ForEach(rows) { row in
-                    if let url = URL(string: row.url) {
-                        Link(destination: url) {
+                    Button(action: openClassroom) {
                             HStack {
                                 Image(systemName: "checklist")
                                 Text(row.title).lineLimit(2)
                                 Spacer()
                                 Image(systemName: "chevron.right").font(.caption)
                             }.font(.subheadline).foregroundStyle(.white)
-                        }
-                    }
+                        }.buttonStyle(.plain)
                 }
             } else if loaded {
-                Text("Не вдалося підтвердити завдання на завтра. Перевірте список у Classroom.")
+                Text(status == "empty" ? "На завтра немає призначених завдань у перевіреному списку." : status == "login" ? "Увійдіть у Classroom та оновіть список." : "Не вдалося прочитати список. Відкрийте Classroom та перевірте терміни.")
                     .font(.footnote).foregroundStyle(.secondary)
             } else {
                 ProgressView("Перевіряємо завдання…").font(.caption)
@@ -50,9 +54,10 @@ struct TomorrowAssignments: View {
             if !loaded {
                 AssignmentLoader(tomorrow: tomorrow) { json in
                     if let data = json.data(using: .utf8),
-                       let decoded = try? JSONDecoder().decode([Assignment].self, from: data) {
-                        rows = decoded.filter { $0.url.hasPrefix("https://classroom.google.com/") }
-                    }
+                       let decoded = try? JSONDecoder().decode(Result.self, from: data) {
+                        rows = decoded.rows
+                        status = decoded.status
+                    } else { status = "error" }
                     loaded = true
                 }.id(refresh).frame(width: 350, height: 580).opacity(0.01)
                     .allowsHitTesting(false).accessibilityHidden(true)
@@ -70,9 +75,9 @@ private struct AssignmentLoader: UIViewRepresentable {
         configuration.websiteDataStore = .default()
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = context.coordinator
-        web.load(URLRequest(url: URL(string: "https://classroom.google.com/u/0/a/not-turned-in/all")!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15))
+        web.load(URLRequest(url: URL(string: "https://classroom.google.com/a/not-turned-in/all")!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15))
         context.coordinator.timeout = DispatchWorkItem { [weak coordinator = context.coordinator] in coordinator?.finish("[]") }
-        if let timeout = context.coordinator.timeout { DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: timeout) }
+        if let timeout = context.coordinator.timeout { DispatchQueue.main.asyncAfter(deadline: .now() + 35, execute: timeout) }
         return web
     }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
@@ -95,8 +100,8 @@ private struct AssignmentLoader: UIViewRepresentable {
             completion(json)
         }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            guard webView.url?.host == "classroom.google.com" else { finish("[]"); return }
-            extract(webView, attempts: 5)
+            guard webView.url?.host == "classroom.google.com" else { finish(#"{"status":"login","rows":[]}"#); return }
+            extract(webView, attempts: 12)
         }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish("[]") }
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finish("[]") }
@@ -112,45 +117,89 @@ private struct AssignmentLoader: UIViewRepresentable {
                     dateForms.append(formatter.string(from: tomorrow).lowercased())
                 }
             }
+            var weekdays = [String]()
+            for locale in ["uk_UA", "ru_RU", "en_US"] {
+                formatter.locale = Locale(identifier: locale)
+                for format in ["EEEE", "EEE"] {
+                    formatter.dateFormat = format
+                    weekdays.append(formatter.string(from: tomorrow).lowercased())
+                }
+            }
+            let weekdayJSON = String(data: (try? JSONEncoder().encode(weekdays)) ?? Data("[]".utf8), encoding: .utf8) ?? "[]"
             let data = (try? JSONEncoder().encode(dateForms)) ?? Data("[]".utf8)
             let forms = String(data: data, encoding: .utf8) ?? "[]"
             let js = #"""
             (() => {
-                if (location.hostname !== 'classroom.google.com' || !location.pathname.includes('/not-turned-in/')) return '[]';
-                const forms = \#(forms);
-                const normalize = s => s.toLowerCase().replace(/\./g,'').replace(/\s+/g,' ').trim();
-                const isDate = s => {
-                    const text=normalize(s);
-                    if (/(^|\s)(завтра|tomorrow)(\s|,|$)/i.test(text)) return true;
-                    return forms.some(f => {
-                        const n=normalize(f);
-                        const i=text.indexOf(n);
-                        return i>=0 && !/\d/.test(text[i-1]||'') && !/\d/.test(text[i+n.length]||'');
-                    });
+                const result=(status,rows=[])=>JSON.stringify({status,rows});
+                if(location.hostname!=='classroom.google.com'||!location.pathname.includes('/not-turned-in/')) return result('error');
+                const forms=\#(forms), weekdays=\#(weekdayJSON);
+                const norm=s=>String(s||'').toLowerCase().replace(/\./g,'').replace(/\s+/g,' ').trim();
+                const matchToken=(text,token)=>{
+                    const t=norm(text), n=norm(token), i=t.indexOf(n);
+                    return i>=0 && !/[\p{L}\d]/u.test(t[i-1]||'') && !/[\p{L}\d]/u.test(t[i+n.length]||'');
                 };
-                const out=[], seen=new Set();
-                for (const a of document.querySelectorAll('a[href*="/a/"]')) {
-                    const url=new URL(a.href,location.href);
-                    if(url.hostname!==location.hostname || !/\/c\/[^/]+\/a\/[^/]+/.test(url.pathname)) continue;
-                    const title=(a.innerText||a.getAttribute('aria-label')||'').trim();
-                    if(!title || title.length>300 || seen.has(url.href)) continue;
-                    for(let el=a;el && el!==document.body;el=el.parentElement){
-                        const text=el.innerText||'';
-                        if(text.length>700) break;
-                        const links=new Set(Array.from(el.querySelectorAll('a[href*="/a/"]')).map(x=>x.href).filter(h=>/\/c\/[^/]+\/a\/[^/]+/.test(h)));
-                        if(links.size>1) break;
-                        if(isDate(text) && text!==title){
-                            seen.add(url.href);out.push({title,url:url.href});break;
+                const absolute=s=>forms.some(f=>matchToken(s,f)) || /(?:^|\s)(завтра|tomorrow)(?:\s|,|$)/i.test(norm(s));
+                const weekday=s=>weekdays.some(f=>matchToken(s,f));
+                const currentWeek=/this week|цього тижня|цей тиждень|на цьому тижні|на этой неделе|эта неделя/i;
+                const nextWeek=/next week|наступного тижня|наступний тиждень|на следующей неделе|следующая неделя/i;
+                const heading=/this week|next week|later|no due date|цього тижня|цей тиждень|наступн|пізніше|без терміну|без строку|эт[аой] недел|следующ|позже|без срока/i;
+                // Expand only assignment date sections, not unrelated menus.
+                for(const el of document.querySelectorAll('[aria-expanded="false"]')){
+                    if(heading.test(el.innerText||el.getAttribute('aria-label')||'')){
+                        if(!el.dataset.astraOpened){el.dataset.astraOpened='1';el.click();}
+                    }
+                }
+                const urlOf=el=>{
+                    const raw=el.getAttribute('href')||el.getAttribute('data-href')||el.getAttribute('data-url')||'';
+                    if(!raw)return '';
+                    try{const u=new URL(raw,location.href);return u.hostname==='classroom.google.com'&&/\/c\/[^/]+\/a\/[^/]+/.test(u.pathname)?u.href:'';}catch(_){return '';}
+                };
+                const lineList=el=>(el.innerText||'').split(/\n+/).map(s=>s.trim()).filter(Boolean);
+                const dueLike=s=>absolute(s)||weekday(s);
+                const out=[],seen=new Set();
+                const candidates=Array.from(document.querySelectorAll('a[href], [data-href], [data-url], [role="link"], [role="listitem"], [role="row"]'));
+                for(const el of candidates){
+                    if(!(el instanceof HTMLElement)||!el.getClientRects().length)continue;
+                    const url=urlOf(el);
+                    if(!url && !el.matches('[role="link"],[role="listitem"],[role="row"]'))continue;
+                    let title=(el.getAttribute('aria-label')||lineList(el)[0]||'').trim();
+                    if(!title||title.length>250||heading.test(title)||dueLike(title))continue;
+                    for(let row=el;row&&row!==document.body;row=row.parentElement){
+                        const lines=lineList(row);
+                        if(lines.length>10 || (row.innerText||'').length>500)break;
+                        const urls=new Set([...row.querySelectorAll('a[href],[data-href],[data-url]')].map(urlOf).filter(Boolean));
+                        if(urls.size>1)break;
+                        let due=lines.find(l=>l!==title&&absolute(l)&&l.length<100);
+                        if(!due){
+                            // Weekday-only due dates are accepted only inside a recognized week section.
+                            let section='';
+                            for(let p=row;p&&p!==document.body;p=p.parentElement){
+                                const head=p.querySelector('[aria-expanded],h2,h3,[role="heading"]');
+                                const t=head?.innerText||'';
+                                if(currentWeek.test(t)||nextWeek.test(t)){section=t;break;}
+                            }
+                            const today=new Date();
+                            const kyivDay=new Intl.DateTimeFormat('en-US',{weekday:'short',timeZone:'Europe/Kyiv'}).format(today);
+                            const expected=kyivDay==='Sun'?nextWeek:currentWeek;
+                            if(expected.test(section))due=lines.find(l=>l!==title&&weekday(l)&&l.length<85);
+                        }
+                        if(due){
+                            const key=url||title+'|'+due;
+                            if(!seen.has(key)){seen.add(key);out.push({title,url,due});}
+                            break;
                         }
                     }
                 }
-                return JSON.stringify(out);
+                if(out.length)return result('ok',out);
+                const text=(document.body?.innerText||'').trim();
+                if(/no assignments|no work assigned|nothing to do|немає завдань|немає призначених завдань|нет заданий/i.test(text)&&!document.querySelector('[aria-busy="true"]'))return result('empty');
+                return result('pending');
             })()
             """#
             web.evaluateJavaScript(js) { [weak self, weak web] value, _ in
                 guard let self, !self.finished else { return }
                 let json = value as? String ?? "[]"
-                if json != "[]" || attempts == 0 { self.finish(json) }
+                if (json.contains(#""status":"ok""#) || json.contains(#""status":"empty""#)) || attempts == 0 { self.finish(json) }
                 else if let web {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self, weak web] in
                         if let web { self?.extract(web, attempts: attempts - 1) }

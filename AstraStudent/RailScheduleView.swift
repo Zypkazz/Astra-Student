@@ -18,8 +18,15 @@ struct RailScheduleView: View {
     @State private var retry = UUID()
     @State private var showSource = false
 
+    private func slug(_ station: String) -> String {
+        switch station {
+        case "kyiv-pas-prymiskyi": return "kyiv-pas%28prymiskyi%29"
+        case "kyiv-pas-pivnichna": return "kyiv-pas%28pivnichna%29"
+        default: return station
+        }
+    }
     private var url: URL {
-        URL(string: "https://reiky.app/stations/\(from)/\(to)")!
+        URL(string: "https://poizdato.net/rozklad-poizdiv/\(slug(from))--\(slug(to))/elektrychky/")!
     }
     private var backupURL: URL {
         URL(string: "https://railukraine.com/uk/rozklad-elektrychok/\(from)/\(to)")!
@@ -37,14 +44,14 @@ struct RailScheduleView: View {
                     Text("Перевірте інтернет або відкрийте розклад у джерелі. Це не означає, що рейсів немає.")
                         .font(.footnote).foregroundStyle(.secondary)
                     Button("Повторити") { phase = 0; trips = []; retry = UUID() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.borderedProminent).tint(.white).foregroundStyle(.black)
                     Link("Альтернативний розклад", destination: backupURL)
                 }.multilineTextAlignment(.center).padding()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 10) {
-                        Text("Час місцевий · дні курсування вказані для кожного рейсу")
+                        Text("Загальний розклад · можливі рейси не щодня. Уточнюйте дату у джерелі.")
                             .font(.caption).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         ForEach(trips) { trip in
@@ -78,13 +85,13 @@ struct RailScheduleView: View {
                 RailTableLoader(url: url) { rows in
                     trips = rows
                     phase = rows.isEmpty ? 2 : 1
-                }.id(retry).frame(width: 1, height: 1).opacity(0.01).allowsHitTesting(false)
+                }.id(retry).frame(width: 350, height: 600).opacity(0.01).allowsHitTesting(false).accessibilityHidden(true)
             }
         }
         .sheet(isPresented: $showSource) {
             VStack {
                 HStack {
-                    Text("Reiky").font(.headline)
+                    Text("Poizdato").font(.headline)
                     Spacer()
                     Link(destination: url) { Image(systemName: "safari") }
                     Button("Готово") { showSource = false }
@@ -152,17 +159,31 @@ private struct RailTableLoader: UIViewRepresentable {
             let js = #"""
             (() => {
                 const result = [], seen = new Set();
+                const time = text => {
+                    const m = text.match(/\b([01]?\d|2[0-3])[.:]([0-5]\d)\b/);
+                    return m ? m[1].padStart(2,'0') + ':' + m[2] : null;
+                };
                 for (const table of document.querySelectorAll('table')) {
-                    for (const tr of table.querySelectorAll('tr')) {
-                        const cells = Array.from(tr.querySelectorAll('td')).map(c => c.innerText.trim());
-                        if (cells.length < 4) continue;
-                        const a = cells[0].match(/\b([01]?\d|2[0-3]):[0-5]\d\b/);
-                        const b = cells[1].match(/\b([01]?\d|2[0-3]):[0-5]\d\b/);
-                        if (!a || !b || !/хв|год/.test(cells[2]) || !/№|\d{3,}/.test(cells[3])) continue;
-                        const id = [a[0],b[0],cells[3]].join('|');
+                    const rows = Array.from(table.rows);
+                    const h = rows.findIndex(row => /відправлення/i.test(row.textContent) && /прибуття/i.test(row.textContent) && /номер/i.test(row.textContent));
+                    if (h < 0) continue;
+                    const headers = Array.from(rows[h].cells).map(c => c.textContent.toLowerCase().trim());
+                    const dep = headers.findIndex(t=>t.includes('відправлення'));
+                    const arr = headers.findIndex(t=>t.includes('прибуття'));
+                    const num = headers.findIndex(t=>t.includes('номер'));
+                    const route = headers.findIndex(t=>t.includes('маршрут'));
+                    const dur = headers.findIndex(t=>t.includes('дорозі'));
+                    const days = headers.findIndex(t=>t.includes('графік'));
+                    for (const tr of rows.slice(h+1)) {
+                        const cells = Array.from(tr.cells);
+                        const val = i => i >= 0 && cells[i] ? (cells[i].innerText || cells[i].textContent || '').trim() : '';
+                        const a = time(val(dep)), b = time(val(arr)), number = val(num);
+                        if (!a || !b || !/\d{3,}/.test(number)) continue;
+                        const id = [a,b,number].join('|');
                         if (seen.has(id)) continue;
                         seen.add(id);
-                        result.push({id, departure:a[0], arrival:b[0], duration:cells[2], service:cells[3], days:cells.slice(4).join(' · ')});
+                        const notes = days >= 0 && cells[days] ? Array.from(cells[days].querySelectorAll('[title],img[alt]')).map(e=>e.title||e.alt).filter(Boolean).join(' · ') : '';
+                        result.push({id,departure:a,arrival:b,duration:val(dur),service:[number,val(route)].filter(Boolean).join(' · '),days:[val(days),notes].filter(Boolean).join(' · ')});
                     }
                 }
                 return JSON.stringify(result);

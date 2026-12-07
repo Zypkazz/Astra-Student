@@ -77,29 +77,29 @@ struct ContentView: View {
                     Color.black.opacity(dim)
                 }
             }.ignoresSafeArea()
-            VStack(spacing: 10) {
-                Group {
-                    switch screen {
-                    case .home: home
-                    case .university: browser("Розклад занять", "https://shedulem.e-u.edu.ua/", universityStyle: true)
-                    case .partTime: browser("Заочне навчання", "https://eu-part-time-study.netlify.app/?v=5")
-                    case .trains: trains
-                    case .classroom: browser("Google Classroom", classroomAddress, classroom: true)
-                    case .settings: settings
+            GeometryReader { geometry in
+                let wide = UIDevice.current.userInterfaceIdiom == .pad && geometry.size.width >= 900
+                let tablet = geometry.size.width >= 600
+                if wide {
+                    HStack(spacing: 16) {
+                        sidebar
+                            .frame(width: 222)
+                        page(tablet: tablet)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .layoutPriority(1)
                     }
-                }.frame(maxWidth:.infinity,maxHeight:.infinity)
-                HStack(spacing:0) {
-                    ForEach(Screen.allCases,id: \.self) { s in
-                        Button { withAnimation(.easeInOut(duration:0.18)) { if s == .classroom { classroomAddress = "https://classroom.google.com/" }; screen = s } } label: {
-                            VStack(spacing:5) {
-                                Image(systemName:s.icon).font(.system(size:18))
-                                Text(s == .settings ? "Опції" : s.rawValue).font(.system(size:9)).lineLimit(1).minimumScaleFactor(0.7)
-                            }.frame(maxWidth:.infinity).foregroundStyle(screen == s ? .white : .white.opacity(0.45))
-                        }.buttonStyle(.plain)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                } else {
+                    VStack(spacing: 10) {
+                        page(tablet: tablet)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        bottomBar(tablet: tablet)
                     }
-                }.padding(.vertical,14).background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:26)).padding(.horizontal,12)
-            }.padding(.bottom,4)
-                .safeAreaPadding(.top, 8)
+                    .padding(.bottom, 4)
+                    .safeAreaPadding(.top, 8)
+                }
+            }
         }.tint(.white)
         .task {
             wallpaper = UIImage(contentsOfFile: wallpaperURL.path)
@@ -118,14 +118,82 @@ struct ContentView: View {
             }
         }
     }
-    private var home: some View {
+    private func navigate(_ destination: Screen) {
+        withAnimation(.easeInOut(duration: 0.18)) {
+            if destination == .classroom && screen != .classroom {
+                classroomAddress = "https://classroom.google.com/"
+            }
+            screen = destination
+        }
+    }
+    @ViewBuilder private func page(tablet: Bool) -> some View {
+        switch screen {
+        case .home: home(tablet: tablet)
+        case .university: browser("Розклад занять", "https://shedulem.e-u.edu.ua/", universityStyle: true)
+        case .partTime: browser("Заочне навчання", "https://eu-part-time-study.netlify.app/?v=5")
+        case .trains: trains.frame(maxWidth: tablet ? 940 : .infinity)
+        case .classroom: browser("Google Classroom", classroomAddress, classroom: true)
+        case .settings: settings.frame(maxWidth: tablet ? 760 : .infinity)
+        }
+    }
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("ASTRA").font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
+                .padding(.horizontal, 12).padding(.top, 16)
+            Text("STUDENT 0.11").font(.caption.monospaced()).foregroundStyle(.secondary)
+                .padding(.horizontal, 12).padding(.bottom, 16)
+            ForEach(Screen.allCases, id: \.self) { s in
+                Button { navigate(s) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: s.icon).font(.system(size: 19)).frame(width: 26)
+                        Text(s.rawValue).font(.system(size: 16, weight: screen == s ? .semibold : .regular))
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 14)
+                    .foregroundStyle(screen == s ? .white : .white.opacity(0.65))
+                    .background(screen == s ? Color.white.opacity(0.13) : Color.clear, in: RoundedRectangle(cornerRadius: 14))
+                }.buttonStyle(.plain)
+                .accessibilityAddTraits(screen == s ? .isSelected : [])
+            }
+            Spacer(minLength: 8)
+            if !displayName.isEmpty {
+                Label(displayName, systemImage: "person.crop.circle")
+                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    .padding(12)
+            }
+        }
+        .padding(12)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26))
+    }
+    private func bottomBar(tablet: Bool) -> some View {
+        HStack(spacing: 0) {
+            ForEach(Screen.allCases, id: \.self) { s in
+                Button { navigate(s) } label: {
+                    VStack(spacing: 5) {
+                        Image(systemName: s.icon).font(.system(size: tablet ? 23 : 18))
+                        Text(s == .settings ? "Опції" : s.rawValue)
+                            .font(.system(size: tablet ? 12 : 9))
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .foregroundStyle(screen == s ? .white : .white.opacity(0.45))
+                }.buttonStyle(.plain)
+                .accessibilityAddTraits(screen == s ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 14)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26))
+        .padding(.horizontal, tablet ? 20 : 12)
+    }
+    private func home(tablet: Bool) -> some View {
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
                 HStack {
-                    Text("ASTRA").font(.system(size:36,weight:.black,design:.rounded)).tracking(2)
+                    Text("ASTRA").font(.system(size: tablet ? 44 : 36,weight:.black,design:.rounded)).tracking(2)
                     Spacer()
-                    Text("0.10").font(.caption.monospaced()).foregroundStyle(.secondary)
-                }.padding(.top,32)
+                    Text("0.11").font(.caption.monospaced()).foregroundStyle(.secondary)
+                }.padding(.top, tablet ? 18 : 32)
                 TimelineView(.everyMinute) { context in
                     Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
                 }
@@ -140,11 +208,23 @@ struct ContentView: View {
                         screen = .classroom
                     }.id(kyivDate(tomorrow, pattern: "yyyy-MM-dd"))
                 }
-                tile("01 / УНІВЕРСИТЕТ","Розклад занять","Європейський університет",.university)
-                tile("02 / ТРАНСПОРТ","Київ ↔ Буча","Усі станції · розклад",.trains)
-                tile("03 / НАВЧАННЯ","Google Classroom","Завдання та курси",.classroom)
-                tile("04 / УНІВЕРСИТЕТ","Заочне навчання","Додатковий сайт університету",.partTime)
-            }.padding(.horizontal,18)
+                if tablet {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
+                        tile("01 / УНІВЕРСИТЕТ","Розклад занять","Європейський університет",.university)
+                        tile("02 / ТРАНСПОРТ","Київ ↔ Буча","Усі станції · розклад",.trains)
+                        tile("03 / НАВЧАННЯ","Google Classroom","Завдання та курси",.classroom)
+                        tile("04 / УНІВЕРСИТЕТ","Заочне навчання","Додатковий сайт університету",.partTime)
+                    }
+                } else {
+                    tile("01 / УНІВЕРСИТЕТ","Розклад занять","Європейський університет",.university)
+                        tile("02 / ТРАНСПОРТ","Київ ↔ Буча","Усі станції · розклад",.trains)
+                        tile("03 / НАВЧАННЯ","Google Classroom","Завдання та курси",.classroom)
+                        tile("04 / УНІВЕРСИТЕТ","Заочне навчання","Додатковий сайт університету",.partTime)
+                }
+            }.padding(.horizontal, tablet ? 24 : 18)
+                .padding(.bottom, 20)
+                .frame(maxWidth: 1100)
+                .frame(maxWidth: .infinity)
         }
     }
     private func tile(_ label:String,_ title:String,_ note:String,_ destination:Screen) -> some View {
@@ -155,13 +235,13 @@ struct ContentView: View {
                     Spacer()
                     Image(systemName:destination.icon)
                 }.foregroundStyle(.white.opacity(0.6))
-                Text(title).font(.system(size:25,weight:.bold,design:.rounded))
+                Text(title).font(.system(size:25,weight:.bold,design:.rounded)).lineLimit(2).minimumScaleFactor(0.75)
                 HStack {
-                    Text(note).font(.caption).foregroundStyle(.secondary)
+                    Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     Spacer()
                     Image(systemName:"arrow.up.right")
                 }
-            }.padding(22).frame(maxWidth:.infinity,alignment:.leading)
+            }.padding(22).frame(maxWidth:.infinity,minHeight: 145,alignment:.leading)
                 .background(.black.opacity(opacity),in:RoundedRectangle(cornerRadius:23))
                 .overlay(RoundedRectangle(cornerRadius:23).stroke(.white.opacity(0.12)))
         }.buttonStyle(.plain)
@@ -258,7 +338,7 @@ struct ContentView: View {
                     wallpaper = nil
                     try? FileManager.default.removeItem(at:wallpaperURL)
                 }
-                Text("ASTRA STUDENT 0.10").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.11").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }

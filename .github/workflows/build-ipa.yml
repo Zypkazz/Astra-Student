@@ -10,6 +10,15 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Verify native rail parser
+        run: |
+          swiftc AstraStudent/RailHTML.swift Tests/RailParserCheck.swift -o /tmp/rail-check
+          /tmp/rail-check
+          if curl -fL --max-time 20 --retry 1 -A 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' 'https://poizdato.net/rozklad-poizdiv/bucha--sviatoshyn/elektrychky/' -o /tmp/rail-live.html; then
+            /tmp/rail-check /tmp/rail-live.html || echo "::warning::Live provider table could not be parsed"
+          else
+            echo "::warning::Live provider could not be reached from the runner"
+          fi
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate project
@@ -21,9 +30,9 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/AstraStudent.app Payload/
-          zip -qr AstraStudent-0.5-unsigned.ipa Payload
+          zip -qr AstraStudent-0.6-unsigned.ipa Payload
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
           name: AstraStudent-unsigned-IPA
-          path: AstraStudent-0.5-unsigned.ipa
+          path: AstraStudent-0.6-unsigned.ipa

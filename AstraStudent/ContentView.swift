@@ -115,7 +115,7 @@ struct ContentView: View {
                 HStack {
                     Text("ASTRA").font(.system(size:36,weight:.black,design:.rounded)).tracking(2)
                     Spacer()
-                    Text("0.6 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("0.7 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }.padding(.top,20)
                 TimelineView(.everyMinute) { context in
                     Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
@@ -216,7 +216,7 @@ struct ContentView: View {
                     wallpaper = nil
                     try? FileManager.default.removeItem(at:wallpaperURL)
                 }
-                Text("ASTRA STUDENT 0.6 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.7 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }
@@ -263,34 +263,62 @@ private struct WebPage: UIViewRepresentable {
             let script = #"""
             (() => {
                 if (location.hostname !== 'classroom.google.com') return;
-                const onCourses = () => /^\/u\/\d+\/?$/.test(location.pathname) || location.pathname === '/' || /^\/h\/?$/.test(location.pathname) || /^\/u\/\d+\/h\/?$/.test(location.pathname);
-                const isCard = el => el instanceof Element && !!el.closest('[draggable="true"], [role="listitem"], li, [data-course-id]');
-                const apply = () => {
-                    if (!onCourses()) return;
-                    if (!document.getElementById('astra-scroll-fix') && document.documentElement) {
-                        const style = document.createElement('style');
-                        style.id = 'astra-scroll-fix';
-                        style.textContent = '[draggable="true"], [role="listitem"], li, [data-course-id] { touch-action: pan-y !important; -webkit-user-drag: none !important; }';
-                        document.documentElement.appendChild(style);
-                    }
-                    document.querySelectorAll('[draggable="true"]').forEach(el => el.setAttribute('draggable','false'));
+                const isHome = () => {
+                    const p = location.pathname.replace(/\/+$/, '');
+                    return p === '' || /^(?:\/u\/\d+)?(?:\/h)?$/.test(p);
                 };
-                window.addEventListener('dragstart', e => { if (onCourses() && isCard(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-                for (const type of ['touchstart','touchmove','pointerdown','pointermove']) {
-                    window.addEventListener(type, e => {
-                        if (onCourses() && isCard(e.target) && (e.pointerType === undefined || e.pointerType === 'touch')) e.stopImmediatePropagation();
-                    }, {capture:true, passive:true});
+                const control = el => el instanceof Element && !!el.closest('input,textarea,select,[contenteditable="true"],[role="textbox"]');
+                const sync = () => {
+                    if (!document.documentElement) return;
+                    document.documentElement.classList.toggle('astra-course-home', isHome());
+                    if (!document.getElementById('astra-scroll-lock-style')) {
+                        const st = document.createElement('style');
+                        st.id = 'astra-scroll-lock-style';
+                        st.textContent = '.astra-course-home, .astra-course-home body, .astra-course-home body * { touch-action: pan-y pinch-zoom !important; -webkit-user-drag: none !important; }';
+                        document.documentElement.appendChild(st);
+                    }
+                    if (isHome()) {
+                        document.querySelectorAll('[draggable="true"]').forEach(el => el.setAttribute('draggable','false'));
+                    }
+                };
+                // The web app uses custom drag gestures, not just native HTML draggable elements.
+                // Stop those events before Google handlers see them; keep the browser's own
+                // scrolling and synthesized click, so taps, menus, and links can still work.
+                const gate = e => {
+                    if (!isHome() || control(e.target)) return;
+                    e.stopImmediatePropagation();
+                };
+                const capture = {capture:true, passive:true};
+                for (const name of ['touchstart','touchmove','touchend','touchcancel',
+                    'pointerdown','pointermove','pointerup','pointercancel','mousedown','mousemove','mouseup']) {
+                    window.addEventListener(name, gate, capture);
                 }
-                const start = () => { apply(); new MutationObserver(apply).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['draggable']}); };
-                if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',start,{once:true}); else start();
+                for (const name of ['dragstart','drag','dragover','drop']) {
+                    window.addEventListener(name, e => {
+                        if (!isHome() || control(e.target)) return;
+                        e.preventDefault();
+                        e.stopImmediatePropagation();
+                    }, {capture:true});
+                }
+                const boot = () => {
+                    sync();
+                    new MutationObserver(sync).observe(document.documentElement,{
+                        childList:true,subtree:true,attributes:true,attributeFilter:['draggable']
+                    });
+                    window.addEventListener('popstate', sync);
+                    window.addEventListener('hashchange', sync);
+                };
+                if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, {once:true});
+                else boot();
             })();
             """#
             config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         let view = WKWebView(frame: .zero, configuration: config)
         view.allowsBackForwardNavigationGestures = !classroom
-        view.scrollView.delaysContentTouches = false
+        view.scrollView.delaysContentTouches = classroom
         view.scrollView.canCancelContentTouches = true
+        if classroom { view.scrollView.isDirectionalLockEnabled = true }
         view.load(URLRequest(url: url))
         return view
     }

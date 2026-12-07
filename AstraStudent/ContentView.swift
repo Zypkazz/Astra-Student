@@ -50,6 +50,10 @@ private enum Screen: String, CaseIterable {
 }
 struct ContentView: View {
     @State private var screen: Screen = .home
+    @AppStorage("astraDisplayName") private var displayName = ""
+    @State private var nameDraft = ""
+    @State private var showNamePrompt = false
+    @State private var classroomAddress = "https://classroom.google.com/"
     @AppStorage("panelOpacity") private var opacity = 0.65
     @AppStorage("backgroundDim") private var dim = 0.35
     @AppStorage("backgroundBlur") private var blur = 0.0
@@ -80,13 +84,13 @@ struct ContentView: View {
                     case .university: browser("Розклад занять", "https://shedulem.e-u.edu.ua/", universityStyle: true)
                     case .partTime: browser("Заочне навчання", "https://eu-part-time-study.netlify.app/?v=5")
                     case .trains: trains
-                    case .classroom: browser("Google Classroom", "https://classroom.google.com/", classroom: true)
+                    case .classroom: browser("Google Classroom", classroomAddress, classroom: true)
                     case .settings: settings
                     }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
                 HStack(spacing:0) {
                     ForEach(Screen.allCases,id: \.self) { s in
-                        Button { withAnimation(.easeInOut(duration:0.18)) { screen = s } } label: {
+                        Button { withAnimation(.easeInOut(duration:0.18)) { if s == .classroom { classroomAddress = "https://classroom.google.com/" }; screen = s } } label: {
                             VStack(spacing:5) {
                                 Image(systemName:s.icon).font(.system(size:18))
                                 Text(s == .settings ? "Опції" : s.rawValue).font(.system(size:9)).lineLimit(1).minimumScaleFactor(0.7)
@@ -96,7 +100,11 @@ struct ContentView: View {
                 }.padding(.vertical,14).background(.ultraThinMaterial,in:RoundedRectangle(cornerRadius:26)).padding(.horizontal,12)
             }.padding(.bottom,4)
         }.tint(.white)
-        .task { wallpaper = UIImage(contentsOfFile: wallpaperURL.path) }
+        .task {
+            wallpaper = UIImage(contentsOfFile: wallpaperURL.path)
+            if displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { showNamePrompt = true }
+        }
+        .sheet(isPresented: $showNamePrompt) { namePrompt.interactiveDismissDisabled(displayName.isEmpty) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { railRefresh = UUID() }
         }
@@ -115,10 +123,21 @@ struct ContentView: View {
                 HStack {
                     Text("ASTRA").font(.system(size:36,weight:.black,design:.rounded)).tracking(2)
                     Spacer()
-                    Text("0.8 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("0.9 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }.padding(.top,20)
                 TimelineView(.everyMinute) { context in
                     Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
+                }
+                if !displayName.isEmpty {
+                    Text("Вітаю, \(displayName)!").font(.system(size: 25, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+                }
+                TimelineView(.everyMinute) { context in
+                    let tomorrow = kyivCalendar.date(byAdding: .day, value: 1, to: kyivCalendar.startOfDay(for: context.date)) ?? context.date
+                    TomorrowAssignments(tomorrow: tomorrow) {
+                        classroomAddress = "https://classroom.google.com/u/0/a/not-turned-in/all"
+                        screen = .classroom
+                    }.id(kyivDate(tomorrow, pattern: "yyyy-MM-dd"))
                 }
                 tile("01 / УНІВЕРСИТЕТ","Розклад занять","Європейський університет",.university)
                 tile("02 / ТРАНСПОРТ","Київ ↔ Буча","Усі станції · розклад",.trains)
@@ -128,7 +147,7 @@ struct ContentView: View {
         }
     }
     private func tile(_ label:String,_ title:String,_ note:String,_ destination:Screen) -> some View {
-        Button { screen = destination } label: {
+        Button { if destination == .classroom { classroomAddress = "https://classroom.google.com/" }; screen = destination } label: {
             VStack(alignment:.leading,spacing:12) {
                 HStack {
                     Text(label).font(.caption2.monospaced())
@@ -199,10 +218,32 @@ struct ContentView: View {
             }.padding(.horizontal, 12).padding(.top, 12)
         }
     }
+    private var namePrompt: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Image(systemName: "person.crop.circle").font(.system(size: 48, weight: .light))
+            Text("Як вас звати?").font(.largeTitle.bold())
+            Text("Astra вітатиме вас на головному екрані. Ім’я зберігається лише на цьому пристрої.").foregroundStyle(.secondary)
+            TextField("Ваше ім’я", text: $nameDraft).textContentType(.givenName)
+                .textInputAutocapitalization(.words).padding(14)
+                .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+            Button {
+                displayName = String(nameDraft.trimmingCharacters(in: .whitespacesAndNewlines).prefix(50))
+                showNamePrompt = false
+            } label: {
+                Text("Продовжити").font(.headline).foregroundStyle(.black)
+                    .frame(maxWidth: .infinity).padding(14)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
+            }.buttonStyle(.plain).disabled(nameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Spacer()
+        }.padding(25).padding(.top, 25).presentationDetents([.medium, .large])
+    }
     private var settings: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:22) {
                 Text("Налаштування").font(.largeTitle.bold())
+                Button { nameDraft = displayName; showNamePrompt = true } label: {
+                    Label(displayName.isEmpty ? "Вказати ім’я" : "Ім’я: " + displayName, systemImage: "person.crop.circle")
+                }
                 Text("Непрозорість панелей")
                 Slider(value:$opacity,in:0.15...1)
                 Text("Затемнення фону")
@@ -216,7 +257,7 @@ struct ContentView: View {
                     wallpaper = nil
                     try? FileManager.default.removeItem(at:wallpaperURL)
                 }
-                Text("ASTRA STUDENT 0.8 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.9 BETA").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }
@@ -289,9 +330,10 @@ private struct WebPage: UIViewRepresentable {
                         ':root { color-scheme: dark !important; background: #08090b !important; color: #efeff2 !important; }',
                         'body, main, [role="main"], header, [role="banner"], nav, [role="navigation"] { background-color: #08090b !important; color: #efeff2 !important; }',
                         '[data-astra-bg="light"] { background-color: #191a1e !important; border-color: #383a40 !important; }',
-                        '[data-astra-fg="dark"] { color: #e9e9ed !important; }',
+                        '[data-astra-fg="dark"] { color: #f1f1f4 !important; -webkit-text-fill-color: #f1f1f4 !important; }',
                         'input, textarea, select, [role="dialog"], [role="menu"] { background-color: #202126 !important; color: #f1f1f3 !important; }',
-                        'a[data-astra-fg="dark"] { color: #a9c7ff !important; }',
+                        'a[data-astra-fg="dark"] { color: #b5ceff !important; -webkit-text-fill-color: #b5ceff !important; }',
+                        'body { --gm3-sys-color-on-surface: #f0f0f3 !important; --gm3-sys-color-on-surface-variant: #c7c8ce !important; --mdc-theme-text-primary-on-background: #f0f0f3 !important; --mdc-theme-text-secondary-on-background: #bfc1c8 !important; }',
                         '[data-astra-card] { touch-action: pan-y pinch-zoom !important; -webkit-user-drag: none !important; -webkit-touch-callout: none !important; }',
                         '[data-astra-card] * { -webkit-user-drag: none !important; -webkit-touch-callout: none !important; }',
                         '[data-astra-dragging] { outline: 2px solid #a6aaff !important; outline-offset: -2px; opacity: .76 !important; z-index: 8 !important; }',
@@ -306,16 +348,24 @@ private struct WebPage: UIViewRepresentable {
                     return n.length >= 3 && n.slice(0,3).every(Number.isFinite) ? n : null;
                 };
                 const light = c => c && (c.length < 4 || c[3] > .7) && Math.min(...c.slice(0,3)) > 195;
-                const dark = c => c && Math.max(...c.slice(0,3)) < 125;
+                const dark = c => c && Math.max(...c.slice(0,3)) < 155;
+                const darkSurface = el => {
+                    for (let p=el;p;p=p.parentElement) {
+                        const cs=getComputedStyle(p), col=rgb(cs.backgroundColor);
+                        if (p.getAttribute('data-astra-bg')==='light') return true;
+                        if (col && (col.length<4 || col[3]>.6)) return Math.max(...col.slice(0,3))<160;
+                    }
+                    return true;
+                };
                 function theme() {
                     if (!document.body) return;
                     const els = document.body.querySelectorAll('*');
-                    for (let i=0; i<Math.min(els.length,3500); i++) {
+                    for (let i=0; i<els.length; i++) {
                         const el = els[i];
                         if (!(el instanceof HTMLElement) || /^(IMG|VIDEO|CANVAS|IFRAME|SCRIPT|STYLE)$/.test(el.tagName)) continue;
                         const cs = getComputedStyle(el);
                         if (!el.hasAttribute('data-astra-bg') && light(rgb(cs.backgroundColor)) && cs.backgroundImage === 'none') el.setAttribute('data-astra-bg','light');
-                        if (!el.hasAttribute('data-astra-fg') && dark(rgb(cs.color))) el.setAttribute('data-astra-fg','dark');
+                        if (!el.hasAttribute('data-astra-fg') && darkSurface(el) && (dark(rgb(cs.color)) || dark(rgb(cs.webkitTextFillColor)))) el.setAttribute('data-astra-fg','dark');
                     }
                 }
                 function discover() {
@@ -446,7 +496,8 @@ private struct WebPage: UIViewRepresentable {
                 window.addEventListener('click',e=>{if(home()&&Date.now()<suppressUntil){e.preventDefault();e.stopImmediatePropagation();}},{capture:true});
                 const boot=()=>{
                     sync();
-                    new MutationObserver(queue).observe(root(),{subtree:true,childList:true});
+                    new MutationObserver(queue).observe(root(),{subtree:true,childList:true,attributes:true,attributeFilter:['class','aria-expanded']});
+                    setTimeout(queue,300); setTimeout(queue,1200);
                     window.addEventListener('popstate',queue);
                     window.addEventListener('hashchange',queue);
                 };

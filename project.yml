@@ -5,13 +5,15 @@ settings:
   base:
     IPHONEOS_DEPLOYMENT_TARGET: '18.0'
     SWIFT_VERSION: '5.0'
-    TARGETED_DEVICE_FAMILY: '1'
+    TARGETED_DEVICE_FAMILY: '1,2'
+    INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: 'UIInterfaceOrientationPortrait'
+    INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: 'UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight'
     GENERATE_INFOPLIST_FILE: YES
     INFOPLIST_KEY_CFBundleDisplayName: 'Astra Student'
     INFOPLIST_KEY_UILaunchScreen_Generation: YES
     INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 'Щоб встановити власні шпалери у Astra Student.'
-    MARKETING_VERSION: '0.10'
-    CURRENT_PROJECT_VERSION: '11'
+    MARKETING_VERSION: '0.11'
+    CURRENT_PROJECT_VERSION: '12'
 targets:
   AstraStudent:
     type: application

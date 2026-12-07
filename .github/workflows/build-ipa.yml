@@ -21,6 +21,8 @@ jobs:
           fi
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Generate Astra app icon
+        run: python3 Scripts/generate_app_icon.py
       - name: Generate project
         run: xcodegen generate
       - name: Build iOS arm64 app
@@ -28,11 +30,12 @@ jobs:
           xcodebuild -project AstraStudent.xcodeproj -scheme AstraStudent -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
       - name: Package unsigned IPA
         run: |
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon' build/Build/Products/Release-iphoneos/AstraStudent.app/Info.plist
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/AstraStudent.app Payload/
-          zip -qr AstraStudent-0.6-unsigned.ipa Payload
+          zip -qr AstraStudent-0.7-unsigned.ipa Payload
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
           name: AstraStudent-unsigned-IPA
-          path: AstraStudent-0.6-unsigned.ipa
+          path: AstraStudent-0.7-unsigned.ipa

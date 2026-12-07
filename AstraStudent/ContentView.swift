@@ -517,9 +517,9 @@ private struct WebPage: UIViewRepresentable {
                 const interactive = el => el instanceof Element && !!el.closest('button,input,textarea,select,[role="button"],[role="menuitem"],[contenteditable="true"]');
                 let groups = [], touch = null, timer = null, frame = 0, suppressUntil = 0;
                 const style = () => {
-                    if (!root() || document.getElementById('astra-classroom-v9')) return;
+                    if (!root() || document.getElementById('astra-classroom-v10')) return;
                     const s = document.createElement('style');
-                    s.id = 'astra-classroom-v9';
+                    s.id = 'astra-classroom-v10';
                     s.textContent = [
                         ':root { color-scheme: dark !important; background: #08090b !important; color: #efeff2 !important; }',
                         'body, main, [role="main"], header, [role="banner"], nav, [role="navigation"] { background-color: #08090b !important; color: #efeff2 !important; }',
@@ -531,7 +531,7 @@ private struct WebPage: UIViewRepresentable {
                         '[data-astra-banner] { background-color: #181b22 !important; box-shadow: inset 0 0 0 999px rgba(0,0,0,.56) !important; }',
                         '[data-astra-banner-image] { filter: brightness(.46) !important; }',
                         '[data-astra-banner] [data-astra-banner-text], [data-astra-banner] [data-astra-banner-text] *, [data-astra-banner-text][data-astra-banner-text] { color: #fff !important; -webkit-text-fill-color: #fff !important; opacity: 1 !important; text-shadow: 0 1px 3px #000, 0 0 7px rgba(0,0,0,.95) !important; }',
-                        '[data-astra-banner-text] { -webkit-box-decoration-break: clone; box-decoration-break: clone; }',
+                        '[data-astra-banner-text] { -webkit-box-decoration-break: clone; box-decoration-break: clone; background-color: rgba(12,13,17,.88) !important; border-radius: 4px; }',
                         '[data-astra-card] { touch-action: pan-y pinch-zoom !important; -webkit-user-drag: none !important; -webkit-touch-callout: none !important; }',
                         '[data-astra-card] * { -webkit-user-drag: none !important; -webkit-touch-callout: none !important; }',
                         '[data-astra-dragging] { outline: 2px solid #a6aaff !important; outline-offset: -2px; opacity: .76 !important; z-index: 8 !important; }',
@@ -550,6 +550,7 @@ private struct WebPage: UIViewRepresentable {
                 const darkSurface = el => {
                     for (let p=el;p;p=p.parentElement) {
                         const cs=getComputedStyle(p), col=rgb(cs.backgroundColor);
+                        if (p.hasAttribute('data-astra-banner')) return true;
                         if (p.getAttribute('data-astra-bg')==='light') return true;
                         if (col && (col.length<4 || col[3]>.6)) return Math.max(...col.slice(0,3))<160;
                     }
@@ -610,7 +611,7 @@ private struct WebPage: UIViewRepresentable {
                     if (!home()) return;
                     for (const link of document.querySelectorAll('a[href*="/c/"]')) {
                         let url; try { url = new URL(link.href, location.href); } catch (_) { continue; }
-                        if (url.hostname !== location.hostname || !/\/c\/[^/]+\/?$/.test(url.pathname)) continue;
+                        if (url.hostname !== location.hostname || !/\/c\/[^/]+(?:\/)?$/.test(url.pathname)) continue;
                         if (!(link.innerText || link.textContent || '').trim()) continue;
                         const lr = link.getBoundingClientRect();
                         if (lr.width < 20 || lr.height < 8) continue;
@@ -646,7 +647,7 @@ private struct WebPage: UIViewRepresentable {
                     }
                 }
                 function sync() {
-                    style(); theme(); contrastBanners();
+                    style(); contrastBanners(); theme();
                     if (!home() || touch) return;
                     groups=discover();
                     groups.forEach(applyOrder);
@@ -734,7 +735,9 @@ private struct WebPage: UIViewRepresentable {
                 const boot=()=>{
                     sync();
                     new MutationObserver(queue).observe(root(),{subtree:true,childList:true,attributes:true,attributeFilter:['class','aria-expanded']});
-                    setTimeout(queue,300); setTimeout(queue,1200);
+                    setTimeout(queue,300); setTimeout(queue,1200); setTimeout(queue,2500);
+                    window.addEventListener('resize',queue);
+                    document.addEventListener('load',e=>{if(e.target instanceof HTMLImageElement)queue();},true);
                     window.addEventListener('popstate',queue);
                     window.addEventListener('hashchange',queue);
                 };

@@ -1,0 +1,24 @@
+name: AstraStudent
+options:
+  bundleIdPrefix: com.astrastudent
+settings:
+  base:
+    IPHONEOS_DEPLOYMENT_TARGET: '18.0'
+    SWIFT_VERSION: '5.0'
+    TARGETED_DEVICE_FAMILY: '1'
+    GENERATE_INFOPLIST_FILE: YES
+    INFOPLIST_KEY_CFBundleDisplayName: 'Astra Student'
+    INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 'Щоб встановити власні шпалери у Astra Student.'
+    MARKETING_VERSION: '0.1'
+    CURRENT_PROJECT_VERSION: '1'
+targets:
+  AstraStudent:
+    type: application
+    platform: iOS
+    sources:
+      - AstraStudent
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.astrastudent.astrastudent
+        CODE_SIGNING_ALLOWED: NO

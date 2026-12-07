@@ -143,7 +143,10 @@ struct ContentView: View {
         if haptics && screen != destination { UISelectionFeedbackGenerator().selectionChanged() }
         withAnimation(motion) {
             if destination == .classroom && screen != .classroom {
-                classroomAddress = "https://classroom.google.com/"
+                let parts = URL(string: todoAddress)?.pathComponents ?? []
+                if let i = parts.firstIndex(of: "u"), parts.indices.contains(i + 1), let index = Int(parts[i + 1]) {
+                    classroomAddress = "https://classroom.google.com/u/\(index)/h"
+                } else { classroomAddress = "https://classroom.google.com/" }
             }
             screen = destination
         }
@@ -273,6 +276,7 @@ struct ContentView: View {
     private func panel(radius: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: radius)
             .fill(glass ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.black.opacity(opacity)))
+            .overlay { RoundedRectangle(cornerRadius: radius).fill(Color.black.opacity(glass ? opacity * 0.60 : 0)) }
             .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.white.opacity(0.13), lineWidth: 1) }
     }
     private func browser(_ title:String,_ address:String, classroom: Bool = false, universityStyle: Bool = false) -> some View {
@@ -387,7 +391,7 @@ struct ContentView: View {
                         ForEach(0..<5) { account in
                             Text("Обліковий запис " + String(account + 1)).tag("https://classroom.google.com/u/" + String(account) + "/a/not-turned-in/all")
                         }
-                        if !todoAddress.hasSuffix("/a/not-turned-in/all") {
+                        if !(0..<5).contains(where: { todoAddress == "https://classroom.google.com/u/" + String($0) + "/a/not-turned-in/all" }) {
                             Text("Автоматично знайдений").tag(todoAddress)
                         }
                     }.pickerStyle(.menu)

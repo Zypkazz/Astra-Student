@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 import UIKit
 import PencilKit
-import SafariServices
+
 
 struct AstraNote: Codable, Identifiable, Equatable {
     var id = UUID()
@@ -382,81 +382,3 @@ private struct AstraDrawingCanvas: UIViewRepresentable {
     }
 }
 
-private struct AssistantPage: Identifiable {
-    let id = UUID()
-    let url: URL
-}
-private struct AssistantBrowser: UIViewControllerRepresentable {
-    let url: URL
-    func makeUIViewController(context: Context) -> SFSafariViewController {
-        let view = SFSafariViewController(url: url)
-        view.dismissButtonStyle = .close
-        return view
-    }
-    func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
-}
-struct AstraAssistantView: View {
-    let accent: Color
-    var noteText = ""
-    @State private var prompt = ""
-    @State private var action = "Поясни тему простими словами"
-    @State private var page: AssistantPage?
-    @State private var copied = false
-    private let templates = ["Поясни тему простими словами", "Зроби короткий конспект", "Створи питання для самоперевірки", "Допоможи розібрати завдання крок за кроком"]
-    private func launch(_ address: String, copy: Bool) {
-        guard let url = URL(string: address) else { return }
-        if copy {
-            UIPasteboard.general.string = [action, prompt, noteText].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n\n")
-            copied = true
-        }
-        page = AssistantPage(url: url)
-    }
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("ШІ-помічник").font(.largeTitle.bold())
-                        Text("Навчання · пояснення · конспекти").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: "sparkles").font(.largeTitle).foregroundStyle(accent)
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Підготувати запит").font(.headline)
-                    Picker("Шаблон", selection: $action) { ForEach(templates, id: \.self) { Text($0).tag($0) } }.pickerStyle(.menu)
-                    TextField("Тема або ваше запитання", text: $prompt, axis: .vertical)
-                        .lineLimit(3...7).padding(12).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
-                    if !noteText.isEmpty { Label("До запиту можна додати текст нотатки", systemImage: "note.text").font(.caption).foregroundStyle(accent) }
-                    Button {
-                        UIPasteboard.general.string = [action, prompt, noteText].filter { !$0.isEmpty }.joined(separator: "\n\n")
-                        copied = true
-                    } label: { Label("Копіювати запит", systemImage: "doc.on.doc").frame(maxWidth: .infinity) }
-                        .buttonStyle(.bordered)
-                    if copied { Text("Запит скопійовано. Вставте його у чат самостійно.").font(.caption).foregroundStyle(accent) }
-                }.padding(18).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
-                VStack(alignment: .leading, spacing: 12) {
-                    Button { launch("https://gemini.google.com/", copy: false) } label: { service("Google Gemini", "Відкрити офіційний чат", icon: "sparkle") }
-                        .buttonStyle(.plain)
-                    Divider()
-                    Button { launch("https://chatgpt.com/", copy: false) } label: { service("ChatGPT", "Відкрити офіційний чат", icon: "bubble.left.and.bubble.right") }
-                        .buttonStyle(.plain)
-                }.padding(18).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
-                Text("Це офіційні веб-версії сервісів у вікні Astra, а не окремий API. Доступ, безкоштовні ліміти та вхід визначає сервіс. Нотатки не надсилаються автоматично: ви вирішуєте, який текст вставити.").font(.footnote).foregroundStyle(.secondary)
-            }.padding(18).frame(maxWidth: 760).frame(maxWidth: .infinity)
-        }.tint(accent)
-        .fullScreenCover(item: $page) { item in AssistantBrowser(url: item.url).ignoresSafeArea() }
-    }
-    private func service(_ title: String, _ subtitle: String, icon: String) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: icon).font(.title2).foregroundStyle(accent).frame(width: 42, height: 42)
-                .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-            VStack(alignment: .leading, spacing: 5) {
-                Text(title).font(.headline).foregroundStyle(.white)
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            Image(systemName: "arrow.up.right").foregroundStyle(accent)
-        }.contentShape(Rectangle())
-    }
-}

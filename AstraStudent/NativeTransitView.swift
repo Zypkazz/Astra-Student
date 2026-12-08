@@ -251,170 +251,198 @@ struct TransitView: View {
             camera = .region(.init(center: c, span: .init(latitudeDelta: 0.025, longitudeDelta: 0.025)))
         } catch { addressError = "Пошук недоступний. Оберіть точку на карті." }
     }
+    @ViewBuilder private var addressControls: some View {
+        HStack {
+            VStack(alignment: .leading) {
+                Text("Маршрути").font(.largeTitle.bold())
+                Text("Буча · Ірпінь · Київ").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button { Task { await store.load(force: true) } } label: { Image(systemName: "arrow.clockwise") }.disabled(store.loading)
+        }
+        Picker("Точка", selection: $pick) { Text("Початок").tag("start"); Text("Призначення").tag("end") }.pickerStyle(.segmented)
+        HStack {
+            TextField("Звідки · адреса або місце", text: $startAddress)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { Task { await searchAddress("start") } }
+                .onChange(of: startAddress) { _, _ in start = nil; resetPlans() }
+            Button { Task { await searchAddress("start") } } label: { Image(systemName: "magnifyingglass") }.disabled(searching)
+        }
+        HStack {
+            TextField("Куди · адреса або місце", text: $endAddress)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { Task { await searchAddress("end") } }
+                .onChange(of: endAddress) { _, _ in end = nil; resetPlans() }
+            Button { Task { await searchAddress("end") } } label: { Image(systemName: "magnifyingglass") }.disabled(searching)
+        }
+        if searching { ProgressView("Пошук адреси…") }
+        if let addressError { Text(addressError).font(.caption).foregroundStyle(.orange) }
+        Button { location.locate() } label: { Label("Моє місцезнаходження", systemImage: "location.fill") }.disabled(location.locating)
+        if !location.status.isEmpty { Text(location.status).font(.caption).foregroundStyle(.secondary) }
+    }
+    @ViewBuilder private var routeMap: some View {
+        MapReader { proxy in
+            Map(position: $camera) {
+                if let start { Marker("Початок", coordinate: start).tint(.green) }
+                if let end { Marker("Призначення", coordinate: end).tint(.red) }
+                if showLive {
+                    ForEach(live.vehicles.filter { vehicle in
+                        journeyLines.isEmpty || journeyLines.contains { $0.number == vehicle.label }
+                    }) { vehicle in
+                        Annotation(vehicle.label, coordinate: vehicle.coordinate) {
+                            HStack(spacing: 3) {
+                                Image(systemName: "bus.fill")
+                                Text(vehicle.label).monospacedDigit()
+                            }.font(.caption2.bold()).padding(6).foregroundStyle(.white).background(.blue, in: Capsule())
+                        }
+                    }
+                }
+                if let plan = chosenPlan {
+                    ForEach(Array(plan.legs.enumerated()), id: \.offset) { entry in
+                        let leg = entry.element
+                        let pattern = planPatterns[leg.pattern]
+                        if pattern.id.hasPrefix("gtfs:") {
+                            let coords = pattern.stops[leg.board...leg.exit].map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+                            MapPolyline(coordinates: coords).stroke(entry.offset == 0 ? accent : .orange, style: StrokeStyle(lineWidth: 3, dash: [7, 5]))
+                            ForEach(Array(coords.enumerated()), id: \.offset) { stop in
+                                Annotation("Зупинка GTFS", coordinate: stop.element) {
+                                    Circle().fill(entry.offset == 0 ? accent : .orange).frame(width: 8, height: 8)
+                                }
+                            }
+                        }
+                    }
+                }
+                ForEach(journeyLines) { line in
+                    ForEach(Array(line.paths.enumerated()), id: \.offset) { entry in
+                        MapPolyline(coordinates: entry.element).stroke(line.id == journeyLines.first?.id ? accent : .orange, lineWidth: 4)
+                    }
+                    ForEach(Array(line.stops.enumerated()), id: \.offset) { entry in
+                        Annotation("Зупинка", coordinate: entry.element) {
+                            Image(systemName: "bus.fill").font(.caption2).padding(5).background(.black, in: Circle()).foregroundStyle(accent)
+                        }
+                    }
+                }
+            }.mapStyle(.standard).mapControls { MapCompass(); MapScaleView() }
+            .onTapGesture { point in
+                guard let coord = proxy.convert(point, from: .local) else { return }
+                if pick == "start" { start = coord; pick = "end" } else { end = coord }
+                selectedID = nil; resetPlans()
+            }
+        }.frame(height: UIDevice.current.userInterfaceIdiom == .pad ? 480 : 360).clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+    @ViewBuilder private var liveControls: some View {
+        Toggle("GPS · Київпастранс", isOn: $showLive)
+        if showLive {
+            Text(live.status).font(.caption).foregroundStyle(.secondary)
+            Text("Лише комунальний транспорт Києва; приватні та приміські маршрутки можуть бути відсутні.").font(.caption).foregroundStyle(.secondary)
+            Link("Джерело GPS: Київпастранс / відкриті дані", destination: URL(string: "https://data.gov.ua/dataset/e98022a1-f51a-42e6-8e6e-52fe3150b81f")!).font(.caption)
+        }
+        Text("Натисніть на карту, щоб обрати точку. Виберіть номер нижче, щоб побачити його лінію та нанесені зупинки.").font(.caption).foregroundStyle(.secondary)
+        HStack {
+            Text(start == nil ? "Початок не обрано" : "Початок ✓")
+            Spacer()
+            Text(end == nil ? "Призначення не обрано" : "Призначення ✓")
+            Button { startAddress = ""; endAddress = ""; start = nil; end = nil; selectedID = nil; resetPlans(); location.clear() } label: { Image(systemName: "xmark.circle") }
+        }.font(.caption)
+    }
+    @ViewBuilder private var buildControls: some View {
+        Button {
+            Task {
+                if start == nil && !startAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { await searchAddress("start") }
+                if end == nil && !endAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { await searchAddress("end") }
+                await calculatePlans()
+            }
+        } label: {
+            HStack { if planning { ProgressView() }; Label("Побудувати маршрут", systemImage: "arrow.triangle.turn.up.right.diamond") }.frame(maxWidth: .infinity)
+        }.buttonStyle(.borderedProminent)
+            .disabled(planning || searching || (start == nil && startAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || (end == nil && endAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+        if start != nil && end != nil {
+            HStack {
+                Text(timetable.status).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button { Task { await timetable.load(force: true); await calculateTimes() } } label: { Image(systemName: "arrow.clockwise") }.disabled(timetable.loading)
+                Button { importSchedule = true } label: { Image(systemName: "square.and.arrow.down") }
+            }
+            if timetable.loading { ProgressView("Розклад…") }
+            if planned && plans.isEmpty {
+                Text("У відкритих даних не знайдено прямого маршруту або маршруту з однією пересадкою.").font(.footnote).foregroundStyle(.secondary)
+                Button("Перевірити маршрут у Google Maps") { legacy = true }.buttonStyle(.bordered)
+            }
+        }
+    }
+    @ViewBuilder private var lineList: some View {
+        TextField("Номер маршрутки або назва", text: $query).textFieldStyle(.roundedBorder)
+        Text(start != nil && end != nil ? "Інші лінії поблизу (без перевірки напрямку)" : "Маршрути з OpenStreetMap").font(.headline)
+        if store.loading { ProgressView("Завантаження маршрутів…") }
+        if let error = store.error { Text(error).font(.caption).foregroundStyle(.orange) }
+        if let date = store.loadedAt { Text("Дані: " + date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary) }
+        if !store.loading && filtered.isEmpty { Text("Збігів немає у відкритих даних. Це не означає, що транспорт не ходить.").font(.footnote).foregroundStyle(.secondary) }
+        ForEach(Array(filtered.prefix(80))) { line in
+            Button { choose(line) } label: {
+                HStack {
+                    Text(line.number).font(.headline.monospaced()).padding(10).background(accent.opacity(0.18), in: RoundedRectangle(cornerRadius: 9))
+                    VStack(alignment: .leading) {
+                        Text(line.name.isEmpty ? "Маршрут " + line.number : line.name).font(.subheadline)
+                        Text("\(line.stops.count) нанесених зупинок").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if selectedID == line.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(accent) }
+                }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+            }.buttonStyle(.plain)
+        }
+        Link("© OpenStreetMap contributors (ODbL)", destination: URL(string: "https://www.openstreetmap.org/copyright")!).font(.caption)
+        Text("Пошук за послідовністю зупинок OSM та GTFS. Пунктир GTFS — схема зупинок, не точна траєкторія. До однієї пересадки. Час рейсу — плановий, не прогноз GPS. Покриття приміських перевізників неповне.").font(.caption).foregroundStyle(.secondary)
+        Button("Планування поїздки · Google Maps (у Astra)") { legacy = true }.buttonStyle(.bordered)
+    }
+    @ViewBuilder private var planCards: some View {
+        if start != nil && end != nil {
+            ForEach(plans) { plan in
+                planCard(plan)
+            }
+        }
+    }
+    private func planCard(_ plan: TransitPlan) -> some View {
+        Button { choosePlan(plan) } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    Text(plan.legs.map { planPatterns[$0.pattern].number }.joined(separator: " → ")).font(.title3.bold())
+                    Spacer()
+                    if chosenPlan?.id == plan.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(accent) }
+                }
+                Text(plan.legs.count == 1 ? "Без пересадок" : "1 пересадка").font(.subheadline)
+                Text("\(plan.stops) зупинок · пішки ≈ \(Int(plan.walk.rounded())) м по прямій").font(.caption).foregroundStyle(.secondary)
+                ForEach(Array(plan.legs.enumerated()), id: \.offset) { entry in
+                    legDetails(plan, index: entry.offset)
+                }
+            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        }.buttonStyle(.plain)
+    }
+    @ViewBuilder private func legDetails(_ plan: TransitPlan, index: Int) -> some View {
+        let leg = plan.legs[index]
+        let pattern = planPatterns[leg.pattern]
+        let route = store.lines.first { String($0.id) == pattern.id }
+        let times = departureInfo[plan.id] ?? []
+        Text(route?.name ?? ("GTFS · " + pattern.number)).font(.caption)
+        if times.indices.contains(index) {
+            let t = times[index]
+            Text("За розкладом: " + timeText(t.depart) + " → " + timeText(t.arrive)).font(.caption.weight(.semibold))
+            if let n = t.interval { Text("До наступного рейсу: \(n) хв (розклад)").font(.caption) }
+            else { Text("Інтервал за розкладом невідомий").font(.caption) }
+        } else {
+            Text(route?.interval.map { "Інтервал OSM: " + $0 } ?? "Інтервал невідомий").font(.caption)
+            Text("Найближчий рейс: немає підтвердженого розкладу").font(.caption).foregroundStyle(.secondary)
+        }
+    }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text("Маршрути").font(.largeTitle.bold())
-                        Text("Буча · Ірпінь · Київ").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button { Task { await store.load(force: true) } } label: { Image(systemName: "arrow.clockwise") }.disabled(store.loading)
-                }
-                Picker("Точка", selection: $pick) { Text("Початок").tag("start"); Text("Призначення").tag("end") }.pickerStyle(.segmented)
-                HStack {
-                    TextField("Звідки · адреса або місце", text: $startAddress)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit { Task { await searchAddress("start") } }
-                        .onChange(of: startAddress) { _, _ in start = nil; resetPlans() }
-                    Button { Task { await searchAddress("start") } } label: { Image(systemName: "magnifyingglass") }.disabled(searching)
-                }
-                HStack {
-                    TextField("Куди · адреса або місце", text: $endAddress)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit { Task { await searchAddress("end") } }
-                        .onChange(of: endAddress) { _, _ in end = nil; resetPlans() }
-                    Button { Task { await searchAddress("end") } } label: { Image(systemName: "magnifyingglass") }.disabled(searching)
-                }
-                if searching { ProgressView("Пошук адреси…") }
-                if let addressError { Text(addressError).font(.caption).foregroundStyle(.orange) }
-                Button { location.locate() } label: { Label("Моє місцезнаходження", systemImage: "location.fill") }.disabled(location.locating)
-                if !location.status.isEmpty { Text(location.status).font(.caption).foregroundStyle(.secondary) }
-                MapReader { proxy in
-                    Map(position: $camera) {
-                        if let start { Marker("Початок", coordinate: start).tint(.green) }
-                        if let end { Marker("Призначення", coordinate: end).tint(.red) }
-                        if showLive {
-                            ForEach(live.vehicles.filter { vehicle in
-                                journeyLines.isEmpty || journeyLines.contains { $0.number == vehicle.label }
-                            }) { vehicle in
-                                Annotation(vehicle.label, coordinate: vehicle.coordinate) {
-                                    HStack(spacing: 3) {
-                                        Image(systemName: "bus.fill")
-                                        Text(vehicle.label).monospacedDigit()
-                                    }.font(.caption2.bold()).padding(6).foregroundStyle(.white).background(.blue, in: Capsule())
-                                }
-                            }
-                        }
-                        if let plan = chosenPlan {
-                            ForEach(Array(plan.legs.enumerated()), id: \.offset) { entry in
-                                let leg = entry.element
-                                let pattern = planPatterns[leg.pattern]
-                                if pattern.id.hasPrefix("gtfs:") {
-                                    let coords = pattern.stops[leg.board...leg.exit].map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
-                                    MapPolyline(coordinates: coords).stroke(entry.offset == 0 ? accent : .orange, style: StrokeStyle(lineWidth: 3, dash: [7, 5]))
-                                    ForEach(Array(coords.enumerated()), id: \.offset) { stop in
-                                        Annotation("Зупинка GTFS", coordinate: stop.element) {
-                                            Circle().fill(entry.offset == 0 ? accent : .orange).frame(width: 8, height: 8)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        ForEach(journeyLines) { line in
-                            ForEach(Array(line.paths.enumerated()), id: \.offset) { entry in
-                                MapPolyline(coordinates: entry.element).stroke(line.id == journeyLines.first?.id ? accent : .orange, lineWidth: 4)
-                            }
-                            ForEach(Array(line.stops.enumerated()), id: \.offset) { entry in
-                                Annotation("Зупинка", coordinate: entry.element) {
-                                    Image(systemName: "bus.fill").font(.caption2).padding(5).background(.black, in: Circle()).foregroundStyle(accent)
-                                }
-                            }
-                        }
-                    }.mapStyle(.standard).mapControls { MapCompass(); MapScaleView() }
-                    .onTapGesture { point in
-                        guard let coord = proxy.convert(point, from: .local) else { return }
-                        if pick == "start" { start = coord; pick = "end" } else { end = coord }
-                        selectedID = nil; resetPlans()
-                    }
-                }.frame(height: UIDevice.current.userInterfaceIdiom == .pad ? 480 : 360).clipShape(RoundedRectangle(cornerRadius: 16))
-                Toggle("GPS · Київпастранс", isOn: $showLive)
-                if showLive {
-                    Text(live.status).font(.caption).foregroundStyle(.secondary)
-                    Text("Лише комунальний транспорт Києва; приватні та приміські маршрутки можуть бути відсутні.").font(.caption).foregroundStyle(.secondary)
-                    Link("Джерело GPS: Київпастранс / відкриті дані", destination: URL(string: "https://data.gov.ua/dataset/e98022a1-f51a-42e6-8e6e-52fe3150b81f")!).font(.caption)
-                }
-                Text("Натисніть на карту, щоб обрати точку. Виберіть номер нижче, щоб побачити його лінію та нанесені зупинки.").font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    Text(start == nil ? "Початок не обрано" : "Початок ✓")
-                    Spacer()
-                    Text(end == nil ? "Призначення не обрано" : "Призначення ✓")
-                    Button { startAddress = ""; endAddress = ""; start = nil; end = nil; selectedID = nil; resetPlans(); location.clear() } label: { Image(systemName: "xmark.circle") }
-                }.font(.caption)
-                Button {
-                    Task {
-                        if start == nil && !startAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { await searchAddress("start") }
-                        if end == nil && !endAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { await searchAddress("end") }
-                        await calculatePlans()
-                    }
-                } label: {
-                    HStack { if planning { ProgressView() }; Label("Побудувати маршрут", systemImage: "arrow.triangle.turn.up.right.diamond") }.frame(maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent)
-                    .disabled(planning || searching || (start == nil && startAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || (end == nil && endAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
-                if start != nil && end != nil {
-                    HStack {
-                        Text(timetable.status).font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Button { Task { await timetable.load(force: true); await calculateTimes() } } label: { Image(systemName: "arrow.clockwise") }.disabled(timetable.loading)
-                        Button { importSchedule = true } label: { Image(systemName: "square.and.arrow.down") }
-                    }
-                    if timetable.loading { ProgressView("Розклад…") }
-                    if planned && plans.isEmpty {
-                        Text("У відкритих даних не знайдено прямого маршруту або маршруту з однією пересадкою.").font(.footnote).foregroundStyle(.secondary)
-                        Button("Перевірити маршрут у Google Maps") { legacy = true }.buttonStyle(.bordered)
-                    }
-                    ForEach(plans) { plan in
-                        Button { choosePlan(plan) } label: {
-                            VStack(alignment: .leading, spacing: 7) {
-                                HStack {
-                                    Text(plan.legs.map { planPatterns[$0.pattern].number }.joined(separator: " → ")).font(.title3.bold())
-                                    Spacer()
-                                    if chosenPlan?.id == plan.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(accent) }
-                                }
-                                Text(plan.legs.count == 1 ? "Без пересадок" : "1 пересадка").font(.subheadline)
-                                Text("\(plan.stops) зупинок · пішки ≈ \(Int(plan.walk.rounded())) м по прямій").font(.caption).foregroundStyle(.secondary)
-                                ForEach(Array(plan.legs.enumerated()), id: \.offset) { entry in
-                                    let leg = entry.element, pattern = planPatterns[leg.pattern]
-                                    let route = store.lines.first { String($0.id) == pattern.id }
-                                    let times = departureInfo[plan.id] ?? []
-                                    Text(route?.name ?? ("GTFS · " + pattern.number)).font(.caption)
-                                    if times.indices.contains(entry.offset) {
-                                        let t = times[entry.offset]
-                                        Text("За розкладом: " + timeText(t.depart) + " → " + timeText(t.arrive)).font(.caption.weight(.semibold))
-                                        if let n = t.interval { Text("До наступного рейсу: \(n) хв (розклад)").font(.caption) }
-                                        else { Text("Інтервал за розкладом невідомий").font(.caption) }
-                                    } else {
-                                        Text(route?.interval.map { "Інтервал OSM: " + $0 } ?? "Інтервал невідомий").font(.caption)
-                                        Text("Найближчий рейс: немає підтвердженого розкладу").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-                        }.buttonStyle(.plain)
-                    }
-                }
-                TextField("Номер маршрутки або назва", text: $query).textFieldStyle(.roundedBorder)
-                Text(start != nil && end != nil ? "Інші лінії поблизу (без перевірки напрямку)" : "Маршрути з OpenStreetMap").font(.headline)
-                if store.loading { ProgressView("Завантаження маршрутів…") }
-                if let error = store.error { Text(error).font(.caption).foregroundStyle(.orange) }
-                if let date = store.loadedAt { Text("Дані: " + date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary) }
-                if !store.loading && filtered.isEmpty { Text("Збігів немає у відкритих даних. Це не означає, що транспорт не ходить.").font(.footnote).foregroundStyle(.secondary) }
-                ForEach(Array(filtered.prefix(80))) { line in
-                    Button { choose(line) } label: {
-                        HStack {
-                            Text(line.number).font(.headline.monospaced()).padding(10).background(accent.opacity(0.18), in: RoundedRectangle(cornerRadius: 9))
-                            VStack(alignment: .leading) {
-                                Text(line.name.isEmpty ? "Маршрут " + line.number : line.name).font(.subheadline)
-                                Text("\(line.stops.count) нанесених зупинок").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if selectedID == line.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(accent) }
-                        }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-                    }.buttonStyle(.plain)
-                }
-                Link("© OpenStreetMap contributors (ODbL)", destination: URL(string: "https://www.openstreetmap.org/copyright")!).font(.caption)
-                Text("Пошук за послідовністю зупинок OSM та GTFS. Пунктир GTFS — схема зупинок, не точна траєкторія. До однієї пересадки. Час рейсу — плановий, не прогноз GPS. Покриття приміських перевізників неповне.").font(.caption).foregroundStyle(.secondary)
-                Button("Планування поїздки · Google Maps (у Astra)") { legacy = true }.buttonStyle(.bordered)
+                addressControls
+                routeMap
+                liveControls
+                buildControls
+                planCards
+                lineList
             }.padding(18).frame(maxWidth: 900).frame(maxWidth: .infinity)
         }.tint(accent).scrollDismissesKeyboard(.interactively)
         .task { await store.load() }

@@ -1,6 +1,6 @@
 import SwiftUI
 import CoreLocation
-import SafariServices
+import WebKit
 import Combine
 
 @MainActor
@@ -65,16 +65,97 @@ private final class TransitLocation: NSObject, ObservableObject, CLLocationManag
     }
 }
 
-private struct GoogleMapsBrowser: UIViewControllerRepresentable {
+private struct GoogleMapsBrowser: View {
     let url: URL
-    func makeUIViewController(context: Context) -> SFSafariViewController {
-        let config = SFSafariViewController.Configuration()
-        config.barCollapsingEnabled = false
-        let view = SFSafariViewController(url: url, configuration: config)
-        view.dismissButtonStyle = .close
-        return view
+    let accent: Color
+    @Environment(\.dismiss) private var dismiss
+    @State private var loading = true
+    @State private var error: String?
+    @State private var reload = UUID()
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button { dismiss() } label: {
+                    Label("Назад", systemImage: "chevron.left").font(.headline)
+                }
+                Spacer()
+                VStack(spacing: 3) {
+                    Text("Google Maps").font(.headline)
+                    Text("Маршрут у Astra").font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button { error = nil; loading = true; reload = UUID() } label: {
+                    Image(systemName: "arrow.clockwise").font(.title3)
+                }.accessibilityLabel("Оновити карту")
+            }.padding(15)
+            if loading { ProgressView().controlSize(.small).padding(8) }
+            if let error {
+                Text(error).font(.footnote).foregroundStyle(.orange).padding(12)
+            }
+            InternalMapsWebView(url: url, loading: $loading, error: $error).id(reload)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.background(Color.black).preferredColorScheme(.dark).tint(accent)
     }
-    func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
+}
+private struct InternalMapsWebView: UIViewRepresentable {
+    let url: URL
+    @Binding var loading: Bool
+    @Binding var error: String?
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.defaultWebpagePreferences.preferredContentMode = .desktop
+        config.websiteDataStore = .nonPersistent()
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        let web = WKWebView(frame: .zero, configuration: config)
+        web.navigationDelegate = context.coordinator
+        web.uiDelegate = context.coordinator
+        web.allowsLinkPreview = false
+        web.allowsBackForwardNavigationGestures = true
+        web.load(URLRequest(url: url))
+        return web
+    }
+    func updateUIView(_ web: WKWebView, context: Context) { context.coordinator.parent = self }
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+        var parent: InternalMapsWebView
+        init(parent: InternalMapsWebView) { self.parent = parent }
+        private func allowed(_ url: URL) -> Bool {
+            if url.absoluteString == "about:blank" { return true }
+            guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased() else { return false }
+            return host == "google.com" || host.hasSuffix(".google.com") || host == "google.com.ua" || host.hasSuffix(".google.com.ua") || host == "googleusercontent.com" || host.hasSuffix(".googleusercontent.com") || host == "gstatic.com" || host.hasSuffix(".gstatic.com")
+        }
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            guard let url = action.request.url, allowed(url) else {
+                decisionHandler(.cancel)
+                return
+            }
+            if action.targetFrame == nil || (action.targetFrame?.isMainFrame == true && action.navigationType == .linkActivated) {
+                decisionHandler(.cancel)
+                webView.load(action.request)
+                return
+            }
+            decisionHandler(.allow)
+        }
+        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            if let url = action.request.url, allowed(url) { webView.load(action.request) }
+            return nil
+        }
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            parent.loading = true; parent.error = nil
+        }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { parent.loading = false }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fail(error) }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { fail(error) }
+        private func fail(_ error: Error) {
+            if (error as NSError).code == NSURLErrorCancelled { return }
+            parent.loading = false
+            parent.error = "Не вдалося завантажити карту. Перевірте інтернет та натисніть «Оновити»."
+        }
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            parent.loading = false
+            parent.error = "Карта призупинилася. Натисніть «Оновити»."
+        }
+    }
 }
 private struct GoogleMapsPage: Identifiable {
     let id = UUID()
@@ -91,7 +172,6 @@ struct TransitView: View {
     @State private var page: GoogleMapsPage?
     private enum Field: Hashable { case start, destination }
     @FocusState private var editing: Field?
-    @Environment(\.openURL) private var openURL
 
     private var cleanStart: String { start.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var cleanDestination: String { destination.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -162,12 +242,7 @@ struct TransitView: View {
                             .frame(maxWidth: .infinity).padding(.vertical, 7)
                     }.buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
                         .disabled(cleanDestination.isEmpty || location.locating)
-                    Button {
-                        if let url = GoogleTransitURLs.directions(origin: origin, destination: cleanDestination, mode: mode) {
-                            openURL(url)
-                        }
-                    } label: { Label("Відкрити маршрут у Google Maps", systemImage: "arrow.up.right") }
-                        .disabled(cleanDestination.isEmpty || location.locating)
+
                 }
                 card {
                     Label("Зупинки та карта", systemImage: "bus.fill").font(.headline).foregroundStyle(accent)
@@ -189,7 +264,7 @@ struct TransitView: View {
                         shortcut("Повні Google Maps", note: "Самостійний пошук місць та маршрутів", icon: "magnifyingglass")
                     }.buttonStyle(.plain)
                 }
-                Text("Усі карти, зупинки, номери маршрутів, час та пересадки надає Google Maps, якщо дані доступні в місті. Геолокація запитується лише за кнопкою; координати та адреси передаються Google при відкритті карти або маршруту. Потрібен інтернет.")
+                Text("Усі карти, зупинки, номери маршрутів, час та пересадки надає Google Maps, якщо дані доступні в місті. Геолокація запитується лише за кнопкою; координати та адреси передаються Google при відкритті карти або маршруту. Потрібен інтернет. Карта відкривається у вікні Astra.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button(role: .destructive) {
                     location.clear(); start = ""; destination = ""; mode = "transit"
@@ -197,7 +272,7 @@ struct TransitView: View {
             }.padding(18).frame(maxWidth: 850).frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .fullScreenCover(item: $page) { item in GoogleMapsBrowser(url: item.url).ignoresSafeArea() }
+        .fullScreenCover(item: $page) { item in GoogleMapsBrowser(url: item.url, accent: accent) }
     }
     private func shortcut(_ title: String, note: String, icon: String) -> some View {
         HStack(spacing: 12) {

@@ -14,6 +14,9 @@ struct AstraAssistantView: View {
     @State private var busy = false
     @State private var localReady = AstraLocalModel.installed
     @State private var downloading = false
+    @State private var downloadPercent: Int? = 0
+    @State private var verifyingModel = false
+    @State private var downloadGeneration = UUID()
     @State private var modelError: String?
     @State private var modelTask: Task<Void, Never>?
     @State private var responseTask: Task<Void, Never>?
@@ -124,12 +127,27 @@ struct AstraAssistantView: View {
                     Button { confirmRemove = true } label: { Image(systemName: "trash") }.disabled(busy)
                 }
             } else if downloading {
-                HStack {
-                    ProgressView()
-                    Text(l("Завантаження та перевірка моделі…", "Загрузка и проверка модели…", "Downloading and verifying model…")).font(.caption)
-                    Spacer()
-                    Button(l("Скасувати","Отмена","Cancel")) { modelTask?.cancel() }
-                }
+                VStack(spacing: 12) {
+                    ZStack {
+                        Circle().stroke(Color.green.opacity(0.15), lineWidth: 9)
+                        Circle()
+                            .trim(from: 0, to: CGFloat(downloadPercent ?? 0) / 100)
+                            .stroke(Color.green, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        if let downloadPercent {
+                            Text("\(downloadPercent)%").font(.system(size: 28, weight: .bold, design: .rounded)).monospacedDigit()
+                        } else {
+                            ProgressView().tint(.green)
+                        }
+                    }
+                    .frame(width: 108, height: 108)
+                    .animation(.easeOut(duration: 0.2), value: downloadPercent)
+                    .accessibilityLabel(l("Завантаження моделі","Загрузка модели","Model download"))
+                    .accessibilityValue(downloadPercent.map { "\($0)%" } ?? l("Невідомо","Неизвестно","Unknown"))
+                    Text(verifyingModel ? l("Перевірка моделі…", "Проверка модели…", "Verifying model…") : l("Завантаження Qwen…", "Загрузка Qwen…", "Downloading Qwen…"))
+                        .font(.subheadline.weight(.semibold))
+                    Button(l("Скасувати","Отмена","Cancel"), role: .cancel) { modelTask?.cancel() }.buttonStyle(.bordered)
+                }.frame(maxWidth: .infinity).padding(.vertical, 10)
             } else {
                 Button { installModel() } label: {
                     Label(l("Завантажити Qwen · 1,12 ГБ","Загрузить Qwen · 1,12 ГБ","Download Qwen · 1.12 GB"), systemImage: "arrow.down.circle")
@@ -144,9 +162,28 @@ struct AstraAssistantView: View {
     private func installModel() {
         guard !downloading, !busy else { return }
         downloading = true; modelError = nil
+        downloadPercent = 0; verifyingModel = false
+        let generation = UUID()
+        downloadGeneration = generation
         modelTask = Task {
-            defer { downloading = false; modelTask = nil }
-            do { try await AstraLocalModel.install(); localReady = AstraLocalModel.installed }
+            defer { downloading = false; modelTask = nil; downloadGeneration = UUID() }
+            do {
+                try await AstraLocalModel.install { phase in
+                    Task { @MainActor in
+                        guard downloading, downloadGeneration == generation else { return }
+                        switch phase {
+                        case .downloading(let fraction):
+                            guard !verifyingModel else { return }
+                            let percent = fraction.map { min(100, max(0, Int(($0 * 100).rounded(.down)))) }
+                            if let percent, let previous = downloadPercent, percent < previous { return }
+                            if downloadPercent != percent { downloadPercent = percent }
+                        case .verifying:
+                            downloadPercent = 100; verifyingModel = true
+                        }
+                    }
+                }
+                localReady = AstraLocalModel.installed
+            }
             catch is CancellationError { }
             catch { modelError = error.localizedDescription }
         }

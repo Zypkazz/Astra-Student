@@ -280,55 +280,108 @@ struct TransitView: View {
         Button { location.locate() } label: { Label("Моє місцезнаходження", systemImage: "location.fill") }.disabled(location.locating)
         if !location.status.isEmpty { Text(location.status).font(.caption).foregroundStyle(.secondary) }
     }
-    @ViewBuilder private var routeMap: some View {
-        MapReader { proxy in
+    private var routeMap: some View {
+        let overlays = mapOverlays
+        let stops = mapStops
+        let vehicles = mapVehicles
+        return MapReader { proxy in
             Map(position: $camera) {
                 if let start { Marker("Початок", coordinate: start).tint(.green) }
                 if let end { Marker("Призначення", coordinate: end).tint(.red) }
-                if showLive {
-                    ForEach(live.vehicles.filter { vehicle in
-                        journeyLines.isEmpty || journeyLines.contains { $0.number == vehicle.label }
-                    }) { vehicle in
-                        Annotation(vehicle.label, coordinate: vehicle.coordinate) {
-                            HStack(spacing: 3) {
-                                Image(systemName: "bus.fill")
-                                Text(vehicle.label).monospacedDigit()
-                            }.font(.caption2.bold()).padding(6).foregroundStyle(.white).background(.blue, in: Capsule())
-                        }
+                ForEach(overlays) { line in
+                    MapPolyline(coordinates: line.coordinates)
+                        .stroke(line.color, style: StrokeStyle(lineWidth: 4, dash: line.dashed ? [7, 5] : []))
+                }
+                ForEach(stops) { stop in
+                    Annotation("Зупинка", coordinate: stop.coordinate) {
+                        Circle().fill(stop.color).frame(width: 9, height: 9)
+                            .overlay { Circle().strokeBorder(.black, lineWidth: 1) }
                     }
                 }
-                if let plan = chosenPlan {
-                    ForEach(Array(plan.legs.enumerated()), id: \.offset) { entry in
-                        let leg = entry.element
-                        let pattern = planPatterns[leg.pattern]
-                        if pattern.id.hasPrefix("gtfs:") {
-                            let coords = pattern.stops[leg.board...leg.exit].map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
-                            MapPolyline(coordinates: coords).stroke(entry.offset == 0 ? accent : .orange, style: StrokeStyle(lineWidth: 3, dash: [7, 5]))
-                            ForEach(Array(coords.enumerated()), id: \.offset) { stop in
-                                Annotation("Зупинка GTFS", coordinate: stop.element) {
-                                    Circle().fill(entry.offset == 0 ? accent : .orange).frame(width: 8, height: 8)
-                                }
-                            }
-                        }
+                ForEach(vehicles) { vehicle in
+                    Annotation(vehicle.label, coordinate: vehicle.coordinate) {
+                        TransitVehicleBadge(label: vehicle.label)
                     }
                 }
-                ForEach(journeyLines) { line in
-                    ForEach(Array(line.paths.enumerated()), id: \.offset) { entry in
-                        MapPolyline(coordinates: entry.element).stroke(line.id == journeyLines.first?.id ? accent : .orange, lineWidth: 4)
-                    }
-                    ForEach(Array(line.stops.enumerated()), id: \.offset) { entry in
-                        Annotation("Зупинка", coordinate: entry.element) {
-                            Image(systemName: "bus.fill").font(.caption2).padding(5).background(.black, in: Circle()).foregroundStyle(accent)
-                        }
-                    }
-                }
-            }.mapStyle(.standard).mapControls { MapCompass(); MapScaleView() }
+            }
+            .mapStyle(.standard)
+            .mapControls { MapCompass(); MapScaleView() }
             .onTapGesture { point in
                 guard let coord = proxy.convert(point, from: .local) else { return }
                 if pick == "start" { start = coord; pick = "end" } else { end = coord }
                 selectedID = nil; resetPlans()
             }
-        }.frame(height: UIDevice.current.userInterfaceIdiom == .pad ? 480 : 360).clipShape(RoundedRectangle(cornerRadius: 16))
+        }.frame(height: UIDevice.current.userInterfaceIdiom == .pad ? 480 : 360)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+    private struct RouteOverlay: Identifiable {
+        let id: String
+        let coordinates: [CLLocationCoordinate2D]
+        let color: Color
+        let dashed: Bool
+    }
+    private struct RouteStop: Identifiable {
+        let id: String
+        let coordinate: CLLocationCoordinate2D
+        let color: Color
+    }
+    private var mapOverlays: [RouteOverlay] {
+        var result: [RouteOverlay] = []
+        for (i, line) in journeyLines.enumerated() {
+            let color = i == 0 ? accent : Color.orange
+            for (j, path) in line.paths.enumerated() {
+                result.append(RouteOverlay(id: "osm:\(i):\(j)", coordinates: path, color: color, dashed: false))
+            }
+        }
+        if let plan = chosenPlan {
+            for (i, leg) in plan.legs.enumerated() {
+                guard planPatterns.indices.contains(leg.pattern) else { continue }
+                let pattern = planPatterns[leg.pattern]
+                guard pattern.id.hasPrefix("gtfs:"), pattern.stops.indices.contains(leg.board), pattern.stops.indices.contains(leg.exit), leg.board <= leg.exit else { continue }
+                let coords = pattern.stops[leg.board...leg.exit].map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+                result.append(RouteOverlay(id: "gtfs:\(i)", coordinates: coords, color: i == 0 ? accent : .orange, dashed: true))
+            }
+        }
+        return result
+    }
+    private var mapStops: [RouteStop] {
+        var result: [RouteStop] = []
+        for (i, line) in journeyLines.enumerated() {
+            for (j, coordinate) in line.stops.enumerated() {
+                result.append(RouteStop(id: "osm:\(i):\(j)", coordinate: coordinate, color: i == 0 ? accent : .orange))
+            }
+        }
+        if let plan = chosenPlan {
+            for (i, leg) in plan.legs.enumerated() {
+                guard planPatterns.indices.contains(leg.pattern) else { continue }
+                let pattern = planPatterns[leg.pattern]
+                guard pattern.id.hasPrefix("gtfs:"), pattern.stops.indices.contains(leg.board), pattern.stops.indices.contains(leg.exit), leg.board <= leg.exit else { continue }
+                for j in leg.board...leg.exit {
+                    let p = pattern.stops[j]
+                    result.append(RouteStop(id: "gtfs:\(i):\(j)", coordinate: CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), color: i == 0 ? accent : .orange))
+                }
+            }
+        }
+        return result
+    }
+    private var mapVehicles: [TransitVehicle] {
+        guard showLive else { return [] }
+        let numbers: Set<String>
+        if let plan = chosenPlan {
+            numbers = Set(plan.legs.compactMap { leg in
+                planPatterns.indices.contains(leg.pattern) ? planPatterns[leg.pattern].number : nil
+            })
+        } else { numbers = Set(journeyLines.map(\.number)) }
+        return live.vehicles.filter { numbers.isEmpty || numbers.contains($0.label) }
+    }
+    private struct TransitVehicleBadge: View {
+        let label: String
+        var body: some View {
+            HStack(spacing: 3) {
+                Image(systemName: "bus.fill")
+                Text(label).monospacedDigit()
+            }.font(.caption2.bold()).padding(6).foregroundStyle(.white).background(.blue, in: Capsule())
+        }
     }
     @ViewBuilder private var liveControls: some View {
         Toggle("GPS · Київпастранс", isOn: $showLive)

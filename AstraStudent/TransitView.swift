@@ -5,7 +5,7 @@ import Combine
 import UIKit
 
 @MainActor
-private final class TransitLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
+final class TransitLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var coordinate: CLLocationCoordinate2D?
     @Published var locating = false
     @Published var status = ""
@@ -173,7 +173,7 @@ private struct GoogleMapsPage: Identifiable {
     let url: URL
 }
 
-struct TransitView: View {
+struct LegacyTransitView: View {
     let accent: Color
     let glass: Bool
     @StateObject private var location = TransitLocation()

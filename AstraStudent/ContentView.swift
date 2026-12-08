@@ -54,6 +54,9 @@ private enum Screen: String, CaseIterable {
 struct ContentView: View {
     @State private var screen: Screen = .home
     @State private var showAssistant = false
+    @State private var showProfile = false
+    @ObservedObject private var download = AstraModelDownloadStore.shared
+    @AppStorage("astraProfileAvatar") private var profileAvatar = Data()
     @AppStorage("astraLanguage") private var language = "uk"
     @AppStorage("astraScreenOrder") private var screenOrder = ""
     private var orderedScreens: [Screen] {
@@ -87,19 +90,36 @@ struct ContentView: View {
     }
     private func tr(_ uk: String, _ ru: String, _ en: String) -> String { language == "ru" ? ru : language == "en" ? en : uk }
     private var assistantHeader: some View {
-        HStack {
-            HStack(spacing: 9) {
-                Image(systemName: screen.icon)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(accent)
-                Text(screenName(screen)).font(.headline)
+        HStack(spacing: 10) {
+            Button { showProfile = true } label: {
+                AstraAvatar(name: displayName, data: profileAvatar, accent: accent, size: 39)
+            }.buttonStyle(AstraPressStyle(enabled: effects && !reduceMotion))
+                .accessibilityLabel(tr("Профіль", "Профиль", "Profile"))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(screenName(screen)).font(.headline).lineLimit(1)
                     .contentTransition(.opacity)
+                if !displayName.isEmpty {
+                    Text(displayName).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
             Spacer()
             Button { showAssistant = true } label: {
                 HStack(spacing: 7) {
-                    Image(systemName: "sparkles").font(.system(size: 16, weight: .semibold))
-                    Text("Astra AI").font(.subheadline.weight(.semibold))
+                    if download.downloading {
+                        ZStack {
+                            Circle().stroke(.green.opacity(0.20), lineWidth: 2.5)
+                            if let percent = download.percent {
+                                Circle().trim(from: 0, to: CGFloat(percent) / 100)
+                                    .stroke(.green, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                                    .rotationEffect(.degrees(-90))
+                            } else { ProgressView().controlSize(.mini).tint(.green) }
+                        }.frame(width: 20, height: 20)
+                        Text(download.percent.map { "\($0)%" } ?? "…").font(.subheadline.weight(.semibold)).monospacedDigit()
+                            .foregroundStyle(.green).contentTransition(.numericText())
+                    } else {
+                        Image(systemName: "sparkles").font(.system(size: 16, weight: .semibold))
+                        Text("Astra AI").font(.subheadline.weight(.semibold))
+                    }
                 }.padding(.horizontal, 13).padding(.vertical, 10)
                     .foregroundStyle(accent)
                     .background(accent.opacity(0.13), in: Capsule())
@@ -192,6 +212,7 @@ struct ContentView: View {
         .environment(\.locale, Locale(identifier: language))
         .onOpenURL { url in _ = GIDSignIn.sharedInstance.handle(url) }
         .sheet(isPresented: $showAssistant) { AstraAssistantView(accent: accent) }
+        .sheet(isPresented: $showProfile) { AstraProfileView(accent: accent) }
         .task {
             wallpaper = UIImage(contentsOfFile: wallpaperURL.path)
             if displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { showNamePrompt = true }
@@ -235,9 +256,19 @@ struct ContentView: View {
     }
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("ASTRA").font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
-                .padding(.horizontal, 12).padding(.top, 16)
-            Text("STUDENT 0.28").font(.caption.monospaced()).foregroundStyle(.secondary)
+            Button { showProfile = true } label: {
+                HStack(spacing: 10) {
+                    AstraAvatar(name: displayName, data: profileAvatar, accent: accent, size: 44)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("ASTRA").font(.system(size: 22, weight: .black, design: .rounded)).tracking(1)
+                        Text(displayName.isEmpty ? tr("Профіль", "Профиль", "Profile") : displayName)
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }.buttonStyle(AstraPressStyle(enabled: effects && !reduceMotion))
+                .padding(.horizontal, 8).padding(.top, 16)
+            Text("STUDENT 0.29").font(.caption.monospaced()).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.bottom, 16)
             ScrollView {
                 VStack(spacing: 6) {
@@ -307,7 +338,7 @@ struct ContentView: View {
                     HStack {
                         Text("ASTRA").font(.system(size: tablet ? 44 : 34, weight: .black, design: .rounded)).tracking(3)
                         Spacer()
-                        Text("0.28").font(.caption.monospaced()).foregroundStyle(.secondary)
+                        Text("0.29").font(.caption.monospaced()).foregroundStyle(.secondary)
                             .padding(.horizontal, 9).padding(.vertical, 5).background(.white.opacity(0.08), in: Capsule())
                     }
                     TimelineView(.everyMinute) { context in
@@ -535,7 +566,7 @@ struct ContentView: View {
                 } label: {
                     Label("Скинути оформлення", systemImage: "arrow.counterclockwise")
                 }.font(.subheadline)
-                Text("ASTRA STUDENT 0.28 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.29 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }

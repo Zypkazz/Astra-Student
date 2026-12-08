@@ -13,8 +13,8 @@ settings:
     INFOPLIST_KEY_UILaunchScreen_Generation: YES
     INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: 'Щоб знайти найближчі зупинки та побудувати маршрут за вашим запитом.'
     INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 'Щоб встановити власні шпалери у Astra Student.'
-    MARKETING_VERSION: '0.18'
-    CURRENT_PROJECT_VERSION: '19'
+    MARKETING_VERSION: '0.19'
+    CURRENT_PROJECT_VERSION: '20'
 targets:
   AstraStudent:
     type: application

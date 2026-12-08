@@ -13,8 +13,8 @@ settings:
     INFOPLIST_KEY_UILaunchScreen_Generation: YES
     INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: 'Щоб знайти найближчі зупинки та побудувати маршрут за вашим запитом.'
     INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 'Щоб встановити власні шпалери у Astra Student.'
-    MARKETING_VERSION: '0.30'
-    CURRENT_PROJECT_VERSION: '31'
+    MARKETING_VERSION: '0.31'
+    CURRENT_PROJECT_VERSION: '32'
 packages:
   ZIPFoundation:
     url: https://github.com/weichsel/ZIPFoundation.git
@@ -54,6 +54,7 @@ targets:
         CFBundleDisplayName: Astra Student
         UILaunchScreen: {}
         NSLocationWhenInUseUsageDescription: 'Щоб знайти найближчі зупинки та побудувати маршрут за вашим запитом.'
+        NSCameraUsageDescription: 'Щоб розпізнавати текст навчальних завдань з фото на пристрої.'
         NSPhotoLibraryUsageDescription: 'Щоб встановити власні шпалери у Astra Student.'
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

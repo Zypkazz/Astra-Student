@@ -143,6 +143,17 @@ struct TransitView: View {
     @State private var endAddress = ""
     @State private var addressError: String?
     @State private var searching = false
+    @State private var addressMatches: [AddressMatch] = []
+    @State private var matchTarget = "end"
+    @State private var showMatches = false
+    @State private var selectedStartLabel = ""
+    @State private var selectedEndLabel = ""
+    private struct AddressMatch: Identifiable {
+        let id = UUID()
+        let title: String
+        let subtitle: String
+        let coordinate: CLLocationCoordinate2D
+    }
     @State private var legacy = false
     private var selected: OpenTransitLine? { store.lines.first { $0.id == selectedID } }
     private var journeyLines: [OpenTransitLine] {
@@ -235,21 +246,62 @@ struct TransitView: View {
         for coord in coords { rect = rect.union(MKMapRect(origin: MKMapPoint(coord), size: MKMapSize(width: 1, height: 1))) }
         camera = .rect(rect.insetBy(dx: -max(rect.width * 0.15, 500), dy: -max(rect.height * 0.15, 500)))
     }
+    private func applyMatch(_ match: AddressMatch, target: String) {
+        if target == "start" {
+            start = match.coordinate; selectedStartLabel = match.title; pick = "end"
+        } else {
+            end = match.coordinate; selectedEndLabel = match.title
+        }
+        selectedID = nil; resetPlans()
+        camera = .region(.init(center: match.coordinate, span: .init(latitudeDelta: 0.025, longitudeDelta: 0.025)))
+    }
     private func searchAddress(_ target: String) async {
         let value = (target == "start" ? startAddress : endAddress).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, !searching else { return }
-        searching = true; addressError = nil
+        searching = true; addressError = nil; addressMatches = []
         defer { searching = false }
+        let parts = value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        if parts.count == 2, let lat = Double(parts[0]), let lon = Double(parts[1]), CLLocationCoordinate2DIsValid(.init(latitude: lat, longitude: lon)) {
+            applyMatch(AddressMatch(title: value, subtitle: "GPS", coordinate: .init(latitude: lat, longitude: lon)), target: target)
+            return
+        }
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = value
-        request.region = MKCoordinateRegion(center: .init(latitude: 50.49, longitude: 30.35), span: .init(latitudeDelta: 0.4, longitudeDelta: 0.8))
+        request.resultTypes = [.address, .pointOfInterest]
+        request.region = MKCoordinateRegion(center: .init(latitude: 50.49, longitude: 30.35), span: .init(latitudeDelta: 1.2, longitudeDelta: 1.8))
+        var matches: [AddressMatch] = []
         do {
-            let result = try await MKLocalSearch(request: request).start()
-            guard let c = result.mapItems.first?.placemark.coordinate else { addressError = "Адресу не знайдено. Оберіть точку на карті."; return }
-            if target == "start" { start = c; pick = "end" } else { end = c }
-            selectedID = nil; resetPlans()
-            camera = .region(.init(center: c, span: .init(latitudeDelta: 0.025, longitudeDelta: 0.025)))
-        } catch { addressError = "Пошук недоступний. Оберіть точку на карті." }
+            let response = try await MKLocalSearch(request: request).start()
+            matches = response.mapItems.compactMap { item in
+                let p = item.placemark
+                guard p.isoCountryCode == nil || p.isoCountryCode == "UA", CLLocationCoordinate2DIsValid(p.coordinate) else { return nil }
+                let detail = [p.locality, p.thoroughfare, p.subThoroughfare].compactMap { $0 }.joined(separator: ", ")
+                return AddressMatch(title: item.name ?? detail, subtitle: detail, coordinate: p.coordinate)
+            }
+        } catch {}
+        if matches.isEmpty {
+            do {
+                let region = CLCircularRegion(center: .init(latitude: 50.49, longitude: 30.35), radius: 100000, identifier: "Kyiv region")
+                let places = try await CLGeocoder().geocodeAddressString(value, in: region, preferredLocale: Locale(identifier: "uk_UA"))
+                matches = places.compactMap { p in
+                    guard let coordinate = p.location?.coordinate, p.isoCountryCode == nil || p.isoCountryCode == "UA" else { return nil }
+                    let detail = [p.locality, p.thoroughfare, p.subThoroughfare].compactMap { $0 }.joined(separator: ", ")
+                    return AddressMatch(title: p.name ?? value, subtitle: detail, coordinate: coordinate)
+                }
+            } catch {}
+        }
+        guard !Task.isCancelled else { return }
+        let current = (target == "start" ? startAddress : endAddress).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard current == value else { return }
+        guard !matches.isEmpty else {
+            addressError = "Адресу не знайдено. Додайте місто, виберіть точку на карті або скористайтесь пошуком Google Maps."
+            return
+        }
+        if matches.count == 1 {
+            applyMatch(matches[0], target: target)
+        } else {
+            matchTarget = target; addressMatches = Array(matches.prefix(15)); showMatches = true
+        }
     }
     @ViewBuilder private var addressControls: some View {
         HStack {
@@ -265,16 +317,18 @@ struct TransitView: View {
             TextField("Звідки · адреса або місце", text: $startAddress)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit { Task { await searchAddress("start") } }
-                .onChange(of: startAddress) { _, _ in start = nil; resetPlans() }
+                .onChange(of: startAddress) { _, _ in start = nil; selectedStartLabel = ""; resetPlans() }
             Button { Task { await searchAddress("start") } } label: { Image(systemName: "magnifyingglass") }.disabled(searching)
         }
         HStack {
             TextField("Куди · адреса або місце", text: $endAddress)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit { Task { await searchAddress("end") } }
-                .onChange(of: endAddress) { _, _ in end = nil; resetPlans() }
+                .onChange(of: endAddress) { _, _ in end = nil; selectedEndLabel = ""; resetPlans() }
             Button { Task { await searchAddress("end") } } label: { Image(systemName: "magnifyingglass") }.disabled(searching)
         }
+        if !selectedStartLabel.isEmpty { Label(selectedStartLabel, systemImage: "location.circle.fill").font(.caption).foregroundStyle(.green) }
+        if !selectedEndLabel.isEmpty { Label(selectedEndLabel, systemImage: "mappin.circle.fill").font(.caption).foregroundStyle(.red) }
         if searching { ProgressView("Пошук адреси…") }
         if let addressError { Text(addressError).font(.caption).foregroundStyle(.orange) }
         Button { location.locate() } label: { Label("Моє місцезнаходження", systemImage: "location.fill") }.disabled(location.locating)
@@ -395,14 +449,16 @@ struct TransitView: View {
             Text(start == nil ? "Початок не обрано" : "Початок ✓")
             Spacer()
             Text(end == nil ? "Призначення не обрано" : "Призначення ✓")
-            Button { startAddress = ""; endAddress = ""; start = nil; end = nil; selectedID = nil; resetPlans(); location.clear() } label: { Image(systemName: "xmark.circle") }
+            Button { startAddress = ""; endAddress = ""; selectedStartLabel = ""; selectedEndLabel = ""; start = nil; end = nil; selectedID = nil; resetPlans(); location.clear() } label: { Image(systemName: "xmark.circle") }
         }.font(.caption)
     }
     @ViewBuilder private var buildControls: some View {
         Button {
             Task {
                 if start == nil && !startAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { await searchAddress("start") }
+                guard !showMatches, start != nil else { return }
                 if end == nil && !endAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { await searchAddress("end") }
+                guard !showMatches, end != nil else { return }
                 await calculatePlans()
             }
         } label: {
@@ -518,6 +574,23 @@ struct TransitView: View {
                 start = coord; selectedID = nil; resetPlans()
                 camera = .region(.init(center: coord, span: .init(latitudeDelta: 0.045, longitudeDelta: 0.045)))
             }
+        }
+        .sheet(isPresented: $showMatches) {
+            NavigationStack {
+                List(addressMatches) { match in
+                    Button {
+                        applyMatch(match, target: matchTarget)
+                        showMatches = false
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(match.title).font(.headline)
+                            if !match.subtitle.isEmpty { Text(match.subtitle).font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                }.navigationTitle("Оберіть адресу")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Скасувати") { showMatches = false } } }
+            }.preferredColorScheme(.dark)
         }
         .fullScreenCover(isPresented: $legacy) {
             VStack { HStack { Button("Назад") { legacy = false }; Spacer() }.padding(); LegacyTransitView(accent: accent, glass: glass, initialOrigin: start.map { "\($0.latitude),\($0.longitude)" } ?? startAddress, initialDestination: end.map { "\($0.latitude),\($0.longitude)" } ?? endAddress) }.preferredColorScheme(.dark)

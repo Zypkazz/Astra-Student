@@ -3,15 +3,16 @@ import CryptoKit
 import SwiftLlama
 
 enum AstraLocalModel {
-    static let modelName = "Qwen 2.5 1.5B"
-    static let filename = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
-    private static let expectedSHA256 = "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
-    private static let remote = URL(string: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/" + filename)!
+    static let modelName = "Qwen 3 0.6B"
+    static let filename = "Qwen3-0.6B.Q4_K_M.gguf"
+    private static let expectedSHA256 = "7af3fdf842f87b24672f8a7f1dd50404043f0bfb71093ff91c31d2b49df4631d"
+    private static let remote = URL(string: "https://huggingface.co/QuantFactory/Qwen3-0.6B-GGUF/resolve/898fbeb/" + filename)!
 
     static var file: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("AstraAI", isDirectory: true).appendingPathComponent(filename)
     }
+    static var oldFile: URL { file.deletingLastPathComponent().appendingPathComponent("qwen2.5-1.5b-instruct-q4_k_m.gguf") }
     static var installed: Bool { FileManager.default.fileExists(atPath: file.path) }
     enum ModelError: LocalizedError {
         case invalidDownload, checksum, emptyResponse
@@ -58,6 +59,7 @@ enum AstraLocalModel {
     }
     static func remove() throws {
         if installed { try FileManager.default.removeItem(at: file) }
+        if FileManager.default.fileExists(atPath: oldFile.path) { try FileManager.default.removeItem(at: oldFile) }
     }
     static func service() -> LlamaService {
         LlamaService(modelUrl: file, config: .init(batchSize: 128, maxTokenCount: 2048, useGPU: true))

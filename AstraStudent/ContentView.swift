@@ -1,4 +1,5 @@
 import SwiftUI
+import GoogleSignIn
 import WebKit
 import UIKit
 import PhotosUI
@@ -86,6 +87,7 @@ struct ContentView: View {
         }.padding(.horizontal, 18)
     }
     @StateObject private var notesStore = AstraNotesStore()
+    @StateObject private var classroomStore = ClassroomStore()
     @AppStorage("astraDisplayName") private var displayName = ""
     @State private var nameDraft = ""
     @State private var showNamePrompt = false
@@ -161,6 +163,7 @@ struct ContentView: View {
             }
         }.tint(accent)
         .environment(\.locale, Locale(identifier: language))
+        .onOpenURL { url in _ = GIDSignIn.sharedInstance.handle(url) }
         .sheet(isPresented: $showAssistant) { AstraAssistantView(accent: accent) }
         .task {
             wallpaper = UIImage(contentsOfFile: wallpaperURL.path)
@@ -198,7 +201,7 @@ struct ContentView: View {
         case .partTime: browser("Заочне навчання", "https://eu-part-time-study.netlify.app/?v=5")
         case .trains: trains.frame(maxWidth: tablet ? 940 : .infinity)
         case .transit: TransitView(accent: accent, glass: glass)
-        case .classroom: browser("Google Classroom", classroomAddress, classroom: true)
+        case .classroom: ClassroomNativeView(store: classroomStore, accent: accent)
         case .notes: AstraNotesView(accent: accent, store: notesStore)
         case .settings: settings.frame(maxWidth: tablet ? 760 : .infinity)
         }
@@ -207,7 +210,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("ASTRA").font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
                 .padding(.horizontal, 12).padding(.top, 16)
-            Text("STUDENT 0.20").font(.caption.monospaced()).foregroundStyle(.secondary)
+            Text("STUDENT 0.21").font(.caption.monospaced()).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.bottom, 16)
             ScrollView {
                 VStack(spacing: 6) {
@@ -270,7 +273,7 @@ struct ContentView: View {
                 HStack {
                     Text("ASTRA").font(.system(size: tablet ? 44 : 36,weight:.black,design:.rounded)).tracking(2)
                     Spacer()
-                    Text("0.20").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("0.21").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }.padding(.top, tablet ? 18 : 32)
                 TimelineView(.everyMinute) { context in
                     Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
@@ -280,13 +283,7 @@ struct ContentView: View {
                         .foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
                 }
                 if showTomorrow {
-                TimelineView(.everyMinute) { context in
-                    let tomorrow = kyivCalendar.date(byAdding: .day, value: 1, to: kyivCalendar.startOfDay(for: context.date)) ?? context.date
-                    TomorrowAssignments(tomorrow: tomorrow, todoAddress: todoAddress, accent: accent, glass: glass) { address in
-                        classroomAddress = address
-                        withAnimation(motion) { screen = .classroom }
-                    }.id(kyivDate(tomorrow, pattern: "yyyy-MM-dd"))
-                }
+                    ClassroomTomorrowCard(store: classroomStore, accent: accent) { navigate(.classroom) }
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: tablet ? 2 : 1), spacing: 16) {
                     ForEach(orderedScreens.filter { $0 != .home && $0 != .settings }, id: \.self) { item in
@@ -460,19 +457,11 @@ struct ContentView: View {
                     }
                 }
                 settingsGroup("CLASSROOM", icon: "books.vertical") {
-                    Toggle("Завдання на завтра на головній", isOn: $showTomorrow)
-                    Picker("Обліковий запис Google", selection: $todoAddress) {
-                        ForEach(0..<5) { account in
-                            Text("Обліковий запис " + String(account + 1)).tag("https://classroom.google.com/u/" + String(account) + "/a/not-turned-in/all")
-                        }
-                        if !(0..<5).contains(where: { todoAddress == "https://classroom.google.com/u/" + String($0) + "/a/not-turned-in/all" }) {
-                            Text("Автоматично знайдений").tag(todoAddress)
-                        }
-                    }.pickerStyle(.menu)
-                    Button { classroomAddress = todoAddress; screen = .classroom } label: {
-                        Label("Перевірити список завдань", systemImage: "arrow.up.right")
+                    Toggle(tr("Завдання на завтра на головній", "Задания на завтра на главной", "Due tomorrow on home"), isOn: $showTomorrow)
+                    Button { navigate(.classroom) } label: { Label(tr("Керувати підключенням Google","Управление подключением Google","Manage Google connection"), systemImage: "person.crop.circle") }
+                    if classroomStore.connected {
+                        Button(role: .destructive) { classroomStore.signOut() } label: { Label(tr("Вийти з Google","Выйти из Google","Sign out of Google"), systemImage: "rectangle.portrait.and.arrow.right") }.disabled(classroomStore.loading)
                     }
-                    Text("Astra читає список у вашій сесії Google на пристрої. Якщо обліковий запис не той, оберіть інший.").font(.caption).foregroundStyle(.secondary)
                 }
                 Button {
                     accentName = "violet"; glass = true; effects = true; haptics = true
@@ -480,7 +469,7 @@ struct ContentView: View {
                 } label: {
                     Label("Скинути оформлення", systemImage: "arrow.counterclockwise")
                 }.font(.subheadline)
-                Text("ASTRA STUDENT 0.20 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.21 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }

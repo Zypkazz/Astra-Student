@@ -3,19 +3,16 @@ import CryptoKit
 import SwiftLlama
 
 enum AstraLocalModel {
-    static let modelName = "Qwen3 1.7B"
-    static let filename = "Qwen3-1.7B-Q4_K_M.gguf"
-    private static let expectedSHA256 = "d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5"
-    private static let remote = URL(string: "https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/resolve/daeb8e2d528a760970442092f6bf1e55c3b659eb/" + filename)!
+    static let modelName = "Qwen 2.5 1.5B"
+    static let filename = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
+    private static let expectedSHA256 = "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
+    private static let remote = URL(string: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/" + filename)!
 
     static var file: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("AstraAI", isDirectory: true).appendingPathComponent(filename)
     }
     static var installed: Bool { FileManager.default.fileExists(atPath: file.path) }
-    static var legacyFile: URL { file.deletingLastPathComponent().appendingPathComponent("qwen2.5-1.5b-instruct-q4_k_m.gguf") }
-    static var legacyInstalled: Bool { FileManager.default.fileExists(atPath: legacyFile.path) }
-    static func removeLegacy() throws { if legacyInstalled { try FileManager.default.removeItem(at: legacyFile) } }
     enum ModelError: LocalizedError {
         case invalidDownload, checksum, emptyResponse
         var errorDescription: String? {

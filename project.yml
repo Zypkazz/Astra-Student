@@ -13,9 +13,12 @@ settings:
     INFOPLIST_KEY_UILaunchScreen_Generation: YES
     INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: 'Щоб знайти найближчі зупинки та побудувати маршрут за вашим запитом.'
     INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 'Щоб встановити власні шпалери у Astra Student.'
-    MARKETING_VERSION: '0.25'
-    CURRENT_PROJECT_VERSION: '26'
+    MARKETING_VERSION: '0.26'
+    CURRENT_PROJECT_VERSION: '27'
 packages:
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation.git
+    exactVersion: 0.9.19
   SwiftLlama:
     url: https://github.com/pgorzelany/swift-llama-cpp.git
     exactVersion: 1.2.0
@@ -29,6 +32,8 @@ targets:
     sources:
       - AstraStudent
     dependencies:
+      - package: ZIPFoundation
+        product: ZIPFoundation
       - package: SwiftLlama
         product: SwiftLlama
       - package: GoogleSignIn
@@ -42,6 +47,8 @@ targets:
               - com.googleusercontent.apps.571287996343-s785jd727d2dvcijmrvs6c5ic3rraqs1
         NSAppTransportSecurity:
           NSExceptionDomains:
+            '193.23.225.211':
+              NSExceptionAllowsInsecureHTTPLoads: true
             '193.23.225.214':
               NSExceptionAllowsInsecureHTTPLoads: true
         CFBundleDisplayName: Astra Student

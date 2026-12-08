@@ -61,6 +61,13 @@ struct ContentView: View {
         let unique = stored.reduce(into: [Screen]()) { if !$0.contains($1) { $0.append($1) } }
         return unique + Screen.allCases.filter { !unique.contains($0) }
     }
+    private func moveScreen(_ screen: Screen, to target: Screen) {
+        var list = orderedScreens
+        guard screen != target, let source = list.firstIndex(of: screen), let destination = list.firstIndex(of: target) else { return }
+        list.remove(at: source); list.insert(screen, at: destination)
+        withAnimation(motion) { screenOrder = list.map(\.rawValue).joined(separator: "|") }
+        if haptics { UISelectionFeedbackGenerator().selectionChanged() }
+    }
     private func moveScreen(_ screen: Screen, by offset: Int) {
         var list = orderedScreens
         guard let i = list.firstIndex(of: screen), list.indices.contains(i + offset) else { return }
@@ -210,7 +217,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("ASTRA").font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
                 .padding(.horizontal, 12).padding(.top, 16)
-            Text("STUDENT 0.21").font(.caption.monospaced()).foregroundStyle(.secondary)
+            Text("STUDENT 0.22").font(.caption.monospaced()).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.bottom, 16)
             ScrollView {
                 VStack(spacing: 6) {
@@ -273,7 +280,7 @@ struct ContentView: View {
                 HStack {
                     Text("ASTRA").font(.system(size: tablet ? 44 : 36,weight:.black,design:.rounded)).tracking(2)
                     Spacer()
-                    Text("0.21").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("0.22").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }.padding(.top, tablet ? 18 : 32)
                 TimelineView(.everyMinute) { context in
                     Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
@@ -416,13 +423,35 @@ struct ContentView: View {
                     }.pickerStyle(.segmented)
                 }
                 settingsGroup(tr("ПОРЯДОК РОЗДІЛІВ","ПОРЯДОК РАЗДЕЛОВ","SECTION ORDER"), icon: "arrow.up.arrow.down") {
+                    Text(tr("Затисніть шість крапок і перетягніть розділ.", "Зажми шесть точек и перетащи раздел.", "Hold the six dots and drag a section.")).font(.caption).foregroundStyle(.secondary)
                     ForEach(orderedScreens, id: \.self) { item in
                         HStack {
                             Label(screenName(item), systemImage: item.icon)
                             Spacer()
-                            Button { moveScreen(item, by: -1) } label: { Image(systemName: "chevron.up") }.disabled(orderedScreens.first == item)
-                            Button { moveScreen(item, by: 1) } label: { Image(systemName: "chevron.down") }.disabled(orderedScreens.last == item)
-                        }.buttonStyle(.borderless)
+                            VStack(spacing: 4) {
+                                ForEach(0..<3) { _ in
+                                    HStack(spacing: 4) {
+                                        Circle().frame(width: 4, height: 4)
+                                        Circle().frame(width: 4, height: 4)
+                                    }
+                                }
+                            }.foregroundStyle(.secondary)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                                .draggable(item.rawValue)
+                                .accessibilityLabel(tr("Перетягнути", "Перетащить", "Reorder") + " " + screenName(item))
+                                .accessibilityAdjustableAction { direction in
+                                    if direction == .increment { moveScreen(item, by: 1) }
+                                    else if direction == .decrement { moveScreen(item, by: -1) }
+                                }
+                        }
+                        .padding(.leading, 10)
+                        .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+                        .dropDestination(for: String.self) { values, _ in
+                            guard let value = values.first, let source = Screen(rawValue: value), source != item else { return false }
+                            moveScreen(source, to: item)
+                            return true
+                        }
                     }
                     Button(tr("Скинути порядок","Сбросить порядок","Reset order")) { screenOrder = "" }
                 }
@@ -469,7 +498,7 @@ struct ContentView: View {
                 } label: {
                     Label("Скинути оформлення", systemImage: "arrow.counterclockwise")
                 }.font(.subheadline)
-                Text("ASTRA STUDENT 0.21 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.22 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }

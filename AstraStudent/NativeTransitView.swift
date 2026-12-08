@@ -106,6 +106,8 @@ struct TransitView: View {
     let glass: Bool
     @StateObject private var store = OpenTransitStore()
     @StateObject private var location = TransitLocation()
+    @StateObject private var live = TransitLiveStore()
+    @State private var showLive = false
     @State private var camera: MapCameraPosition = .region(MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 50.543, longitude: 30.24), span: MKCoordinateSpan(latitudeDelta: 0.23, longitudeDelta: 0.36)))
     @State private var start: CLLocationCoordinate2D?
     @State private var end: CLLocationCoordinate2D?
@@ -176,6 +178,18 @@ struct TransitView: View {
                     Map(position: $camera) {
                         if let start { Marker("Початок", coordinate: start).tint(.green) }
                         if let end { Marker("Призначення", coordinate: end).tint(.red) }
+                        if showLive {
+                            ForEach(live.vehicles.filter { vehicle in
+                                selected == nil || vehicle.label == selected?.number
+                            }) { vehicle in
+                                Annotation(vehicle.label, coordinate: vehicle.coordinate) {
+                                    HStack(spacing: 3) {
+                                        Image(systemName: "bus.fill")
+                                        Text(vehicle.label).monospacedDigit()
+                                    }.font(.caption2.bold()).padding(6).foregroundStyle(.white).background(.blue, in: Capsule())
+                                }
+                            }
+                        }
                         if let selected {
                             ForEach(Array(selected.paths.enumerated()), id: \.offset) { entry in
                                 MapPolyline(coordinates: entry.element).stroke(accent, lineWidth: 4)
@@ -193,6 +207,12 @@ struct TransitView: View {
                         selectedID = nil
                     }
                 }.frame(height: UIDevice.current.userInterfaceIdiom == .pad ? 480 : 360).clipShape(RoundedRectangle(cornerRadius: 16))
+                Toggle("GPS · Київпастранс", isOn: $showLive)
+                if showLive {
+                    Text(live.status).font(.caption).foregroundStyle(.secondary)
+                    Text("Лише комунальний транспорт Києва; приватні та приміські маршрутки можуть бути відсутні.").font(.caption).foregroundStyle(.secondary)
+                    Link("Джерело GPS: Київпастранс / відкриті дані", destination: URL(string: "https://data.gov.ua/dataset/e98022a1-f51a-42e6-8e6e-52fe3150b81f")!).font(.caption)
+                }
                 Text("Натисніть на карту, щоб обрати точку. Виберіть номер нижче, щоб побачити його лінію та нанесені зупинки.").font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Text(start == nil ? "Початок не обрано" : "Початок ✓")
@@ -225,6 +245,13 @@ struct TransitView: View {
             }.padding(18).frame(maxWidth: 900).frame(maxWidth: .infinity)
         }.tint(accent).scrollDismissesKeyboard(.interactively)
         .task { await store.load() }
+        .task(id: showLive) {
+            guard showLive else { return }
+            while !Task.isCancelled {
+                await live.refresh()
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            }
+        }
         .onChange(of: location.coordinate?.latitude) { _, _ in
             if let coord = location.coordinate {
                 start = coord; selectedID = nil

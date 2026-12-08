@@ -9,6 +9,9 @@ struct AstraAssistantView: View {
     var noteText = ""
     @AppStorage("astraLanguage") private var language = "uk"
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("astraAnimations") private var effects = true
+    private var motion: Animation? { effects && !reduceMotion ? .spring(response: 0.36, dampingFraction: 0.82) : nil }
     @State private var input = ""
     @State private var result = ""
     @State private var busy = false
@@ -41,19 +44,30 @@ struct AstraAssistantView: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack {
-                Image(systemName: "sparkles").foregroundStyle(accent)
-                Text("Astra AI").font(.title2.bold())
+                Image(systemName: "sparkles").font(.title2.weight(.semibold)).foregroundStyle(accent)
+                    .frame(width: 44, height: 44)
+                    .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 15))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Astra AI").font(.title2.bold())
+                    Text("Qwen · On-device").font(.caption2.monospaced()).foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button { messages.removeAll(); result = "" } label: { Image(systemName: "trash") }.disabled(busy)
                 Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.title2) }
-            }.padding(.horizontal)
+            }.padding(.horizontal, 16)
             Text(localReady ? "Qwen 2.5 1.5B · Offline" : appleAvailable ? l("Локальна модель Apple", "Локальная модель Apple", "Apple on-device model") : l("Модель не завантажена", "Модель не загружена", "Model not installed"))
                 .font(.caption).foregroundStyle(.secondary)
             modelPanel
+                .animation(motion, value: downloading)
+                .animation(motion, value: localReady)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         if messages.isEmpty {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 34, weight: .light))
+                                .foregroundStyle(accent)
+                                .padding(.bottom, 4)
                             Text(l("Поставте запитання або підготуйте конспект.", "Задайте вопрос или подготовьте конспект.", "Ask a question or prepare study notes."))
                                 .foregroundStyle(.secondary)
                             if !available {
@@ -64,15 +78,18 @@ struct AstraAssistantView: View {
                             HStack {
                                 if message.question { Spacer(minLength: 40) }
                                 Text(message.text).textSelection(.enabled).padding(12)
-                                    .background(message.question ? accent.opacity(0.18) : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+                                    .background(message.question ? accent.opacity(0.18) : Color.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 20))
+                                    .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(message.question ? accent.opacity(0.22) : .white.opacity(0.08), lineWidth: 1) }
                                 if !message.question { Spacer(minLength: 30) }
-                            }
+                            }.transition(effects && !reduceMotion ? .opacity.combined(with: .offset(y: 6)) : .identity)
                         }
                         if busy { HStack { ProgressView().tint(accent); Text(l("Генерую відповідь…", "Генерирую ответ…", "Generating…")).font(.caption).foregroundStyle(.secondary) } }
                         Color.clear.frame(height: 1).id("bottom")
                     }.padding(16)
+                        .animation(motion, value: messages.count)
                 }
-                .onChange(of: messages.count) { _, _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: messages.count) { _, _ in withAnimation(motion) { proxy.scrollTo("bottom", anchor: .bottom) } }
             }
             if !noteText.isEmpty {
                 Button { input = noteText } label: { Label(l("Вставити нотатку", "Вставить заметку", "Insert note"), systemImage: "note.text") }.font(.caption)
@@ -92,9 +109,19 @@ struct AstraAssistantView: View {
                     Button { send() } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 36)).foregroundStyle(accent) }
                         .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !available || downloading)
                 }
-            }.padding(.horizontal, 12)
+            }.padding(9)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 23))
+                .overlay { RoundedRectangle(cornerRadius: 23).strokeBorder(.white.opacity(0.12), lineWidth: 1) }
+                .padding(.horizontal, 12)
+                .buttonStyle(AstraPressStyle(enabled: effects && !reduceMotion))
             Text(l("Нотатки залишаються на пристрої.", "Заметки остаются на устройстве.", "Notes stay on your device.")).font(.caption2).foregroundStyle(.secondary)
-        }.padding(.vertical, 16).preferredColorScheme(.dark).tint(accent)
+        }.padding(.vertical, 16)
+            .background {
+                ZStack {
+                    Color(red: 0.055, green: 0.06, blue: 0.085)
+                    RadialGradient(colors: [accent.opacity(0.17), .clear], center: .topTrailing, startRadius: 5, endRadius: 330)
+                }.ignoresSafeArea()
+            }.preferredColorScheme(.dark).tint(accent)
         .onAppear { localReady = AstraLocalModel.installed }
         .onDisappear { modelTask?.cancel(); stopResponse() }
         .confirmationDialog(l("Видалити модель?", "Удалить модель?", "Delete model?"), isPresented: $confirmRemove) {
@@ -132,16 +159,16 @@ struct AstraAssistantView: View {
                         Circle().stroke(Color.green.opacity(0.15), lineWidth: 9)
                         Circle()
                             .trim(from: 0, to: CGFloat(downloadPercent ?? 0) / 100)
-                            .stroke(Color.green, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                            .stroke(AngularGradient(colors: [.green, .mint, .green], center: .center), style: StrokeStyle(lineWidth: 9, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                         if let downloadPercent {
-                            Text("\(downloadPercent)%").font(.system(size: 28, weight: .bold, design: .rounded)).monospacedDigit()
+                            Text("\(downloadPercent)%").font(.system(size: 28, weight: .bold, design: .rounded)).monospacedDigit().contentTransition(.numericText())
                         } else {
                             ProgressView().tint(.green)
                         }
                     }
                     .frame(width: 108, height: 108)
-                    .animation(.easeOut(duration: 0.2), value: downloadPercent)
+                    .animation(effects && !reduceMotion ? .easeOut(duration: 0.25) : nil, value: downloadPercent)
                     .accessibilityLabel(l("Завантаження моделі","Загрузка модели","Model download"))
                     .accessibilityValue(downloadPercent.map { "\($0)%" } ?? l("Невідомо","Неизвестно","Unknown"))
                     Text(verifyingModel ? l("Перевірка моделі…", "Проверка модели…", "Verifying model…") : l("Завантаження Qwen…", "Загрузка Qwen…", "Downloading Qwen…"))
@@ -157,7 +184,9 @@ struct AstraAssistantView: View {
             }
             if let modelError { Text(modelError).font(.caption).foregroundStyle(.orange) }
             Text(l("Навчальний помічник може помилятися. Перевіряйте важливі факти.","Учебный помощник может ошибаться. Проверяй важные факты.","Study assistant may make mistakes. Verify important facts.")).font(.caption2).foregroundStyle(.secondary)
-        }.padding(12).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14)).padding(.horizontal, 12)
+        }.padding(15).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 22))
+            .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(0.10), lineWidth: 1) }
+            .padding(.horizontal, 12)
     }
     private func installModel() {
         guard !downloading, !busy else { return }

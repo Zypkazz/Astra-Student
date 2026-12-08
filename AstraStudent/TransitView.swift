@@ -73,6 +73,7 @@ private struct GoogleMapsBrowser: View {
     @State private var loading = true
     @State private var error: String?
     @State private var reload = UUID()
+    @State private var desktopMode = UIDevice.current.userInterfaceIdiom == .pad
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -93,19 +94,28 @@ private struct GoogleMapsBrowser: View {
             if let error {
                 Text(error).font(.footnote).foregroundStyle(.orange).padding(12)
             }
-            InternalMapsWebView(url: url, loading: $loading, error: $error).id(reload)
+            HStack {
+                Button {
+                    desktopMode.toggle(); error = nil; loading = true; reload = UUID()
+                } label: {
+                    Label(desktopMode ? "Мобільна версія" : "Версія для ПК", systemImage: desktopMode ? "iphone" : "desktopcomputer").font(.caption)
+                }
+                Spacer()
+            }.padding(.horizontal, 15).padding(.bottom, 8)
+            InternalMapsWebView(url: url, desktopMode: desktopMode, loading: $loading, error: $error).id(reload)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }.background(Color.black).preferredColorScheme(.dark).tint(accent)
     }
 }
 private struct InternalMapsWebView: UIViewRepresentable {
     let url: URL
+    let desktopMode: Bool
     @Binding var loading: Bool
     @Binding var error: String?
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
-        config.defaultWebpagePreferences.preferredContentMode = .desktop
+        config.defaultWebpagePreferences.preferredContentMode = desktopMode ? .desktop : .mobile
         config.websiteDataStore = .nonPersistent()
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         let web = WKWebView(frame: .zero, configuration: config)
@@ -173,6 +183,7 @@ struct TransitView: View {
     @State private var page: GoogleMapsPage?
     @State private var inlineMap: GoogleMapsPage?
     @State private var inlineLoading = false
+    @State private var inlineDesktopMode = UIDevice.current.userInterfaceIdiom == .pad
     @State private var inlineError: String?
     private enum Field: Hashable { case start, destination }
     @FocusState private var editing: Field?
@@ -240,13 +251,14 @@ struct TransitView: View {
                             if inlineLoading { ProgressView().controlSize(.small) }
                             if let item = inlineMap {
                                 Button { inlineError = nil; inlineLoading = true; inlineMap = GoogleMapsPage(url: item.url) } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Оновити карту")
+                                Button { inlineDesktopMode.toggle(); inlineError = nil; inlineLoading = true; inlineMap = GoogleMapsPage(url: item.url) } label: { Image(systemName: inlineDesktopMode ? "iphone" : "desktopcomputer") }.accessibilityLabel(inlineDesktopMode ? "Мобільна версія" : "Версія для ПК")
                                 Button { page = item } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }.accessibilityLabel("На весь екран")
                             }
                         }
                         if let item = inlineMap {
-                            InternalMapsWebView(url: item.url, loading: $inlineLoading, error: $inlineError)
+                            InternalMapsWebView(url: item.url, desktopMode: inlineDesktopMode, loading: $inlineLoading, error: $inlineError)
                                 .id(item.id)
-                                .frame(height: UIDevice.current.userInterfaceIdiom == .pad ? 420 : 310)
+                                .frame(height: UIDevice.current.userInterfaceIdiom == .pad ? 420 : 400)
                                 .clipShape(RoundedRectangle(cornerRadius: 14))
                             if let inlineError { Text(inlineError).font(.caption).foregroundStyle(.orange) }
                         } else {

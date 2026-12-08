@@ -88,10 +88,25 @@ struct ContentView: View {
     private func tr(_ uk: String, _ ru: String, _ en: String) -> String { language == "ru" ? ru : language == "en" ? en : uk }
     private var assistantHeader: some View {
         HStack {
-            Text(screenName(screen)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            HStack(spacing: 9) {
+                Image(systemName: screen.icon)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(accent)
+                Text(screenName(screen)).font(.headline)
+                    .contentTransition(.opacity)
+            }
             Spacer()
-            Button { showAssistant = true } label: { Image(systemName: "sparkles").font(.title3.weight(.semibold)).padding(10).background(accent.opacity(0.15), in: Circle()) }.accessibilityLabel(tr("Запитати ШІ","Спросить ИИ","Ask AI"))
-        }.padding(.horizontal, 18)
+            Button { showAssistant = true } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "sparkles").font(.system(size: 16, weight: .semibold))
+                    Text("Astra AI").font(.subheadline.weight(.semibold))
+                }.padding(.horizontal, 13).padding(.vertical, 10)
+                    .foregroundStyle(accent)
+                    .background(accent.opacity(0.13), in: Capsule())
+                    .overlay { Capsule().strokeBorder(accent.opacity(0.26), lineWidth: 1) }
+            }.buttonStyle(AstraPressStyle(enabled: effects && !reduceMotion))
+                .accessibilityLabel(tr("Запитати ШІ","Спросить ИИ","Ask AI"))
+        }.padding(.horizontal, 18).padding(.vertical, 5)
     }
     @StateObject private var notesStore = AstraNotesStore()
     @StateObject private var classroomStore = ClassroomStore()
@@ -116,7 +131,10 @@ struct ContentView: View {
         default: return Color(red: 0.72, green: 0.67, blue: 1)
         }
     }
-    private var motion: Animation? { effects && !reduceMotion ? .spring(response: 0.33, dampingFraction: 0.84) : nil }
+    private var motion: Animation? { effects && !reduceMotion ? .spring(response: 0.36, dampingFraction: 0.88) : nil }
+    private var pageTransition: AnyTransition {
+        effects && !reduceMotion ? .opacity : .identity
+    }
     @AppStorage("panelOpacity") private var opacity = 0.65
     @AppStorage("backgroundDim") private var dim = 0.35
     @AppStorage("backgroundBlur") private var blur = 0.0
@@ -133,12 +151,13 @@ struct ContentView: View {
         ZStack {
             GeometryReader { g in
                 ZStack {
-                    LinearGradient(colors: [.init(red: 0.23, green: 0.25, blue: 0.29), .black], startPoint: .topTrailing, endPoint: .bottomLeading)
+                    LinearGradient(colors: [Color(red: 0.12, green: 0.13, blue: 0.19), Color(red: 0.06, green: 0.07, blue: 0.10), .black], startPoint: .topTrailing, endPoint: .bottomLeading)
                     if let wallpaper {
                         Image(uiImage: wallpaper).resizable().scaledToFill().frame(width:g.size.width,height:g.size.height).clipped().blur(radius:blur)
                     }
                     if effects && wallpaper == nil {
-                        RadialGradient(colors: [accent.opacity(0.23), .clear], center: .topTrailing, startRadius: 10, endRadius: max(g.size.width, g.size.height) * 0.72)
+                        RadialGradient(colors: [accent.opacity(0.26), .clear], center: .topTrailing, startRadius: 10, endRadius: max(g.size.width, g.size.height) * 0.72)
+                        RadialGradient(colors: [accent.opacity(0.07), .clear], center: .bottomLeading, startRadius: 0, endRadius: g.size.width * 0.85)
                     }
                     Color.black.opacity(dim)
                 }
@@ -152,7 +171,7 @@ struct ContentView: View {
                             .frame(width: 222)
                         VStack(spacing: 6) {
                             assistantHeader
-                            page(tablet: tablet).frame(maxWidth: .infinity, maxHeight: .infinity)
+                            page(tablet: tablet).id(screen).transition(pageTransition).frame(maxWidth: .infinity, maxHeight: .infinity)
                         }.layoutPriority(1)
                     }
                     .padding(.horizontal, 18)
@@ -161,6 +180,7 @@ struct ContentView: View {
                     VStack(spacing: 10) {
                         assistantHeader
                         page(tablet: tablet)
+                            .id(screen).transition(pageTransition)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         bottomBar(tablet: tablet)
                     }
@@ -217,7 +237,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("ASTRA").font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
                 .padding(.horizontal, 12).padding(.top, 16)
-            Text("STUDENT 0.27").font(.caption.monospaced()).foregroundStyle(.secondary)
+            Text("STUDENT 0.28").font(.caption.monospaced()).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.bottom, 16)
             ScrollView {
                 VStack(spacing: 6) {
@@ -231,7 +251,7 @@ struct ContentView: View {
                     .padding(.horizontal, 12).padding(.vertical, 14)
                     .foregroundStyle(screen == s ? accent : .white.opacity(0.65))
                     .background(screen == s ? accent.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 14))
-                }.buttonStyle(.plain)
+                }.buttonStyle(AstraPressStyle(enabled: effects && !reduceMotion))
                 .accessibilityAddTraits(screen == s ? .isSelected : [])
             }
                 }
@@ -253,7 +273,7 @@ struct ContentView: View {
         return HStack(spacing: 0) {
             ForEach(primary, id: \.self) { s in
                 Button { navigate(s) } label: { navItem(s.icon, title: screenName(s), active: screen == s, tablet: tablet) }
-                    .buttonStyle(.plain)
+                    .buttonStyle(AstraPressStyle(enabled: effects && !reduceMotion))
                     .accessibilityAddTraits(screen == s ? .isSelected : [])
             }
             Menu {
@@ -264,31 +284,47 @@ struct ContentView: View {
                 navItem(secondary.contains(screen) ? screen.icon : "ellipsis.circle", title: secondary.contains(screen) ? screenName(screen) : tr("Ще","Ещё","More"), active: secondary.contains(screen), tablet: tablet)
             }
         }
-        .padding(.vertical, 14)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26))
+        .padding(.horizontal, 6).padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28))
+        .overlay { RoundedRectangle(cornerRadius: 28).strokeBorder(.white.opacity(0.14), lineWidth: 1) }
+        .shadow(color: .black.opacity(0.25), radius: 12, y: 5)
         .padding(.horizontal, tablet ? 20 : 12)
     }
     private func navItem(_ icon: String, title: String, active: Bool, tablet: Bool) -> some View {
         VStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: tablet ? 23 : 19))
-            Text(title).font(.system(size: tablet ? 12 : 10)).lineLimit(1).minimumScaleFactor(0.7)
-        }.frame(maxWidth: .infinity).foregroundStyle(active ? accent : .white.opacity(0.55))
+            Image(systemName: icon).font(.system(size: tablet ? 23 : 19, weight: active ? .semibold : .regular))
+                .scaleEffect(active && effects && !reduceMotion ? 1.06 : 1)
+            Text(title).font(.system(size: tablet ? 12 : 10, weight: active ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.7)
+        }.frame(maxWidth: .infinity).padding(.vertical, 9)
+            .foregroundStyle(active ? accent : .white.opacity(0.60))
+            .background { RoundedRectangle(cornerRadius: 21).fill(active ? accent.opacity(0.15) : .clear).padding(.horizontal, 3) }
+            .animation(motion, value: active)
     }
     private func home(tablet: Bool) -> some View {
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
-                HStack {
-                    Text("ASTRA").font(.system(size: tablet ? 44 : 36,weight:.black,design:.rounded)).tracking(2)
-                    Spacer()
-                    Text("0.27").font(.caption.monospaced()).foregroundStyle(.secondary)
-                }.padding(.top, tablet ? 18 : 32)
-                TimelineView(.everyMinute) { context in
-                    Text(kyivDate(context.date, pattern: "EEEE, d MMMM")).foregroundStyle(.secondary)
-                }
-                if !displayName.isEmpty {
-                    Text("Вітаю, \(displayName)!").font(.system(size: 25, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
-                }
+                VStack(alignment: .leading, spacing: 13) {
+                    HStack {
+                        Text("ASTRA").font(.system(size: tablet ? 44 : 34, weight: .black, design: .rounded)).tracking(3)
+                        Spacer()
+                        Text("0.28").font(.caption.monospaced()).foregroundStyle(.secondary)
+                            .padding(.horizontal, 9).padding(.vertical, 5).background(.white.opacity(0.08), in: Capsule())
+                    }
+                    TimelineView(.everyMinute) { context in
+                        Label(kyivDate(context.date, pattern: "EEEE, d MMMM"), systemImage: "calendar")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    if !displayName.isEmpty {
+                        Text(tr("Вітаю, ", "Привет, ", "Hello, ") + displayName + "!")
+                            .font(.system(size: tablet ? 30 : 25, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+                    }
+                }.padding(21).frame(maxWidth: .infinity, alignment: .leading)
+                    .background { panel(radius: 26) }
+                    .overlay(alignment: .topTrailing) {
+                        Image(systemName: "sparkle").font(.system(size: 82, weight: .thin))
+                            .foregroundStyle(accent.opacity(0.09)).padding(14).allowsHitTesting(false).accessibilityHidden(true)
+                    }.padding(.top, 12)
                 if showTomorrow {
                     ClassroomTomorrowCard(store: classroomStore, accent: accent) { navigate(.classroom) }
                 }
@@ -308,7 +344,7 @@ struct ContentView: View {
         case .university: tile(tr("УНІВЕРСИТЕТ","УНИВЕРСИТЕТ","UNIVERSITY"),tr("Розклад занять","Расписание занятий","Class schedule"),"European University",item)
         case .partTime: tile(tr("УНІВЕРСИТЕТ","УНИВЕРСИТЕТ","UNIVERSITY"),screenName(item),tr("Додатковий сайт","Дополнительный сайт","Additional schedule"),item)
         case .trains: tile(tr("ТРАНСПОРТ","ТРАНСПОРТ","TRANSPORT"),screenName(item),"Kyiv ↔ Bucha",item)
-        case .transit: tile(tr("ТРАНСПОРТ","ТРАНСПОРТ","TRANSPORT"),screenName(item),"Google Maps",item)
+        case .transit: tile(tr("ТРАНСПОРТ","ТРАНСПОРТ","TRANSPORT"),screenName(item),"MapKit · OpenStreetMap",item)
         case .classroom: tile(tr("НАВЧАННЯ","УЧЁБА","STUDY"),"Google Classroom",tr("Завдання та курси","Задания и курсы","Assignments and courses"),item)
         case .notes: tile(tr("НАВЧАННЯ","УЧЁБА","STUDY"),screenName(item),tr("Текст · малюнки","Текст · рисунки","Text · drawings") + " · Apple Pencil",item)
         default: EmptyView()
@@ -326,7 +362,7 @@ struct ContentView: View {
                 HStack {
                     Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     Spacer()
-                    Image(systemName:"arrow.up.right")
+                    Image(systemName:"chevron.right").font(.caption.weight(.semibold)).foregroundStyle(accent)
                 }
             }.padding(compactCards ? 15 : 22).frame(maxWidth:.infinity,minHeight: compactCards ? 112 : 154,alignment:.leading)
                 .background { panel(radius: 23) }
@@ -337,7 +373,8 @@ struct ContentView: View {
         RoundedRectangle(cornerRadius: radius)
             .fill(glass ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.black.opacity(opacity)))
             .overlay { RoundedRectangle(cornerRadius: radius).fill(Color.black.opacity(glass ? opacity * 0.60 : 0)) }
-            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.white.opacity(0.13), lineWidth: 1) }
+                        .overlay { RoundedRectangle(cornerRadius: radius).fill(LinearGradient(colors: [.white.opacity(0.045), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)) }
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(LinearGradient(colors: [.white.opacity(0.19), .white.opacity(0.06)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1) }
     }
     private func browser(_ title:String,_ address:String, classroom: Bool = false, universityStyle: Bool = false) -> some View {
         VStack(spacing:10) {
@@ -498,7 +535,7 @@ struct ContentView: View {
                 } label: {
                     Label("Скинути оформлення", systemImage: "arrow.counterclockwise")
                 }.font(.subheadline)
-                Text("ASTRA STUDENT 0.27 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("ASTRA STUDENT 0.28 · iPhone / iPad").font(.caption.monospaced()).foregroundStyle(.secondary)
             }.padding(20)
         }
     }
@@ -520,12 +557,12 @@ struct ContentView: View {
     }
 
 }
-private struct AstraPressStyle: ButtonStyle {
+struct AstraPressStyle: ButtonStyle {
     let enabled: Bool
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.scaleEffect(enabled && configuration.isPressed ? 0.975 : 1)
+        configuration.label.scaleEffect(enabled && configuration.isPressed ? 0.96 : 1)
             .opacity(configuration.isPressed ? 0.87 : 1)
-            .animation(enabled ? .easeOut(duration: 0.15) : nil, value: configuration.isPressed)
+            .animation(enabled ? .spring(response: 0.25, dampingFraction: 0.72) : nil, value: configuration.isPressed)
     }
 }
 private struct WebPage: UIViewRepresentable {

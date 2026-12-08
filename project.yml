@@ -13,8 +13,8 @@ settings:
     INFOPLIST_KEY_UILaunchScreen_Generation: YES
     INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: 'Щоб знайти найближчі зупинки та побудувати маршрут за вашим запитом.'
     INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 'Щоб встановити власні шпалери у Astra Student.'
-    MARKETING_VERSION: '0.24'
-    CURRENT_PROJECT_VERSION: '25'
+    MARKETING_VERSION: '0.25'
+    CURRENT_PROJECT_VERSION: '26'
 packages:
   SwiftLlama:
     url: https://github.com/pgorzelany/swift-llama-cpp.git
@@ -40,6 +40,10 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLSchemes:
               - com.googleusercontent.apps.571287996343-s785jd727d2dvcijmrvs6c5ic3rraqs1
+        NSAppTransportSecurity:
+          NSExceptionDomains:
+            '193.23.225.214':
+              NSExceptionAllowsInsecureHTTPLoads: true
         CFBundleDisplayName: Astra Student
         UILaunchScreen: {}
         NSLocationWhenInUseUsageDescription: 'Щоб знайти найближчі зупинки та побудувати маршрут за вашим запитом.'

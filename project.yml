@@ -13,14 +13,34 @@ settings:
     INFOPLIST_KEY_UILaunchScreen_Generation: YES
     INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: 'Щоб знайти найближчі зупинки та побудувати маршрут за вашим запитом.'
     INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 'Щоб встановити власні шпалери у Astra Student.'
-    MARKETING_VERSION: '0.20'
-    CURRENT_PROJECT_VERSION: '21'
+    MARKETING_VERSION: '0.21'
+    CURRENT_PROJECT_VERSION: '22'
+packages:
+  GoogleSignIn:
+    url: https://github.com/google/GoogleSignIn-iOS.git
+    exactVersion: 8.0.0
 targets:
   AstraStudent:
     type: application
     platform: iOS
     sources:
       - AstraStudent
+    dependencies:
+      - package: GoogleSignIn
+        product: GoogleSignIn
+    info:
+      path: Generated/AstraInfo.plist
+      properties:
+        GIDClientID: 571287996343-s785jd727d2dvcijmrvs6c5ic3rraqs1.apps.googleusercontent.com
+        CFBundleURLTypes:
+          - CFBundleURLSchemes:
+              - com.googleusercontent.apps.571287996343-s785jd727d2dvcijmrvs6c5ic3rraqs1
+        CFBundleDisplayName: Astra Student
+        UILaunchScreen: {}
+        NSLocationWhenInUseUsageDescription: 'Щоб знайти найближчі зупинки та побудувати маршрут за вашим запитом.'
+        NSPhotoLibraryUsageDescription: 'Щоб встановити власні шпалери у Astra Student.'
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.astrastudent.astrastudent

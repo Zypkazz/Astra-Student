@@ -1,5 +1,7 @@
 import SwiftUI
 import SwiftLlama
+import PhotosUI
+import UIKit
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
@@ -24,11 +26,24 @@ struct AstraAssistantView: View {
     @State private var responseTask: Task<Void, Never>?
     @State private var localService: LlamaService?
     @State private var confirmRemove = false
-    @State private var messages: [Message] = []
-    struct Message: Identifiable {
-        let id = UUID()
-        let question: Bool
-        let text: String
+    @ObservedObject private var chats = AstraChatHistory.shared
+    private var messages: [AstraChatMessage] { chats.messages }
+    typealias Message = AstraChatMessage
+    @State private var historyOpen = false
+    @State private var photo: PhotosPickerItem?
+    @State private var cameraOpen = false
+    @State private var recognizing = false
+    @State private var photoError: String?
+    @State private var draftAnswer = ""
+    @AppStorage("astraAIThinking") private var thinking = "medium"
+    private var answerLimit: Int { thinking == "fast" ? 1100 : thinking == "high" ? 4800 : 2600 }
+    private var contextLimit: Int { thinking == "fast" ? 1000 : thinking == "high" ? 3500 : 2200 }
+    private var modeInstruction: String {
+        switch thinking {
+        case "fast": return "Answer briefly and directly. /no_think"
+        case "high": return "Check the problem carefully and give a clear explanation. /think"
+        default: return "Explain the important steps concisely. /no_think"
+        }
     }
     private func l(_ uk: String, _ ru: String, _ en: String) -> String {
         language == "ru" ? ru : language == "en" ? en : uk
@@ -51,11 +66,13 @@ struct AstraAssistantView: View {
                     Text("Qwen · On-device").font(.caption2.monospaced()).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button { messages.removeAll(); result = "" } label: { Image(systemName: "trash") }.disabled(busy)
+                Button { historyOpen = true } label: { Image(systemName: "clock.arrow.circlepath") }.disabled(busy)
+                Button { chats.newChat(); result = ""; draftAnswer = "" } label: { Image(systemName: "plus.bubble") }.disabled(busy)
                 Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.title2) }
             }.padding(.horizontal, 16)
-            Text(localReady ? "Qwen 2.5 1.5B · Offline" : appleAvailable ? l("Локальна модель Apple", "Локальная модель Apple", "Apple on-device model") : l("Модель не завантажена", "Модель не загружена", "Model not installed"))
+            Text(localReady ? "Qwen 3 0.6B · Offline" : appleAvailable ? l("Локальна модель Apple", "Локальная модель Apple", "Apple on-device model") : l("Модель не завантажена", "Модель не загружена", "Model not installed"))
                 .font(.caption).foregroundStyle(.secondary)
+            modePicker
             modelPanel
                 .animation(motion, value: downloading)
                 .animation(motion, value: localReady)
@@ -82,6 +99,11 @@ struct AstraAssistantView: View {
                                 if !message.question { Spacer(minLength: 30) }
                             }.transition(effects && !reduceMotion ? .opacity.combined(with: .offset(y: 6)) : .identity)
                         }
+                        if !draftAnswer.isEmpty {
+                            Text(draftAnswer).textSelection(.enabled).padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 20))
+                        }
                         if busy { HStack { ProgressView().tint(accent); Text(l("Генерую відповідь…", "Генерирую ответ…", "Generating…")).font(.caption).foregroundStyle(.secondary) } }
                         Color.clear.frame(height: 1).id("bottom")
                     }.padding(16)
@@ -99,14 +121,18 @@ struct AstraAssistantView: View {
                     Button(l("Витяг", "Выжимка", "Extract")) { offline("extract") }
                 }.buttonStyle(.bordered).disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            if recognizing { ProgressView(l("Розпізнаю фото…", "Распознаю фото…", "Reading photo…")).font(.caption) }
+            if let photoError { Text(photoError).font(.caption).foregroundStyle(.orange) }
+            if let error = chats.error { Text(error).font(.caption).foregroundStyle(.orange) }
             HStack(alignment: .bottom) {
+                photoMenu
                 TextField(l("Запитання або текст", "Вопрос или текст", "Question or text"), text: $input, axis: .vertical).lineLimit(1...5)
                     .padding(12).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 15))
                 if busy {
                     Button { stopResponse() } label: { Image(systemName: "stop.circle.fill").font(.system(size: 36)).foregroundStyle(accent) }
                 } else {
                     Button { send() } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 36)).foregroundStyle(accent) }
-                        .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !available || downloading)
+                        .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !available || downloading || recognizing)
                 }
             }.padding(9)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 23))
@@ -121,6 +147,23 @@ struct AstraAssistantView: View {
                     RadialGradient(colors: [accent.opacity(0.17), .clear], center: .topTrailing, startRadius: 5, endRadius: 330)
                 }.ignoresSafeArea()
             }.preferredColorScheme(.dark).tint(accent)
+        .sheet(isPresented: $historyOpen) { historyPanel }
+        .sheet(isPresented: $cameraOpen) {
+            AstraTaskCamera { data in
+                cameraOpen = false
+                if let data { Task { await readPhoto(data) } }
+            }.ignoresSafeArea()
+        }
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            Task {
+                do {
+                    if let data = try await item.loadTransferable(type: Data.self) { await readPhoto(data) }
+                    else { photoError = l("Не вдалося відкрити фото", "Не удалось открыть фото", "Could not open photo") }
+                } catch { photoError = error.localizedDescription }
+                photo = nil
+            }
+        }
         .onAppear { downloadStore.refreshInstalled() }
         .onDisappear { stopResponse() }
         .confirmationDialog(l("Видалити модель?", "Удалить модель?", "Delete model?"), isPresented: $confirmRemove) {
@@ -133,14 +176,14 @@ struct AstraAssistantView: View {
     private func offline(_ mode: String) {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        messages.append(Message(question: true, text: text))
+        chats.append(Message(question: true, text: text))
         if mode == "count" {
             result = l("Слів: ", "Слов: ", "Words: ") + String(text.split(whereSeparator: \.isWhitespace).count)
         } else {
             let parts = text.components(separatedBy: CharacterSet(charactersIn: ".!?\n")).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
             result = l("Перші фрагменти тексту (не ШІ):", "Первые фрагменты текста (не ИИ):", "First text excerpts (not AI):") + "\n" + parts.prefix(5).map { "• " + $0 }.joined(separator: "\n")
         }
-        messages.append(Message(question: false, text: result))
+        chats.append(Message(question: false, text: result))
         input = ""
     }
     private var modelPanel: some View {
@@ -176,10 +219,10 @@ struct AstraAssistantView: View {
                 }.frame(maxWidth: .infinity).padding(.vertical, 10)
             } else {
                 Button { installModel() } label: {
-                    Label(l("Завантажити Qwen · 1,12 ГБ","Загрузить Qwen · 1,12 ГБ","Download Qwen · 1.12 GB"), systemImage: "arrow.down.circle")
+                    Label(l("Завантажити Qwen · 484 МБ","Загрузить Qwen · 484 МБ","Download Qwen · 484 MB"), systemImage: "arrow.down.circle")
                         .frame(maxWidth: .infinity)
                 }.buttonStyle(.borderedProminent).disabled(busy)
-                Text(l("Потрібно приблизно 2 ГБ вільного місця. Краще Wi-Fi. Запити не надсилаються на сервер.","Нужно около 2 ГБ свободного места. Лучше Wi-Fi. Запросы не отправляются на сервер.","Allow about 2 GB of free storage. Wi-Fi recommended. Prompts stay on device.")).font(.caption2).foregroundStyle(.secondary)
+                Text(l("Потрібно приблизно 1 ГБ вільного місця. Краще Wi-Fi. Запити не надсилаються на сервер.","Нужно около 1 ГБ свободного места. Лучше Wi-Fi. Запросы не отправляются на сервер.","Allow about 1 GB of free storage. Wi-Fi recommended. Prompts stay on device.")).font(.caption2).foregroundStyle(.secondary)
             }
             if let modelError { Text(modelError).font(.caption).foregroundStyle(.orange) }
             Text(l("Навчальний помічник може помилятися. Перевіряйте важливі факти.","Учебный помощник может ошибаться. Проверяй важные факты.","Study assistant may make mistakes. Verify important facts.")).font(.caption2).foregroundStyle(.secondary)
@@ -198,12 +241,17 @@ struct AstraAssistantView: View {
     private func send() {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard available, !busy, !text.isEmpty, !downloading else { return }
-        messages.append(Message(question: true, text: text)); input = ""; busy = true
-        let history = messages.suffix(6).map { ($0.question ? "Student: " : "Assistant: ") + $0.text }.joined(separator: "\n")
+        chats.append(Message(question: true, text: text)); input = ""; busy = true
+        let target = chats.activeID
+        let limit = answerLimit
+        let context = contextLimit
+        let effort = modeInstruction
+        draftAnswer = ""
+        let history = messages.suffix(thinking == "fast" ? 2 : 6).map { ($0.question ? "Student: " : "Assistant: ") + $0.text }.joined(separator: "\n")
         let instruction = l("Відповідай українською.", "Отвечай по-русски.", "Answer in English.")
         let policy = "You are Astra, a study assistant for teenagers. Explain school subjects, help understand notes and learn languages. Keep answers accurate and age-appropriate. Do not provide unsafe instructions, sexual or graphic content, advice for self-harm, substance use, gambling or age restriction evasion. For serious health or safety concerns recommend trusted adult support and professional help. Never invent facts; state uncertainty. " + instruction
         responseTask = Task {
-            defer { busy = false; responseTask = nil }
+            defer { busy = false; responseTask = nil; draftAnswer = "" }
             do {
                 var answer = ""
                 if localReady {
@@ -211,14 +259,15 @@ struct AstraAssistantView: View {
                     localService = service
                     let conversation: [LlamaChatMessage] = [
                         .init(role: .system, content: policy),
-                        .init(role: .user, content: String(history.suffix(3600)))
+                        .init(role: .user, content: String(history.suffix(context)) + "\n" + effort)
                     ]
                     let stream = try await service.streamCompletion(of: conversation, samplingConfig: .init(temperature: 0.35, seed: 42))
                     do {
                         for try await token in stream {
                             try Task.checkCancellation()
                             answer += token
-                            if answer.count >= 3600 { break }
+                            draftAnswer = visibleAnswer(answer)
+                            if answer.count >= limit { break }
                         }
                     } catch {
                         await service.stopCompletion()
@@ -229,18 +278,78 @@ struct AstraAssistantView: View {
                     #if canImport(FoundationModels)
                     if #available(iOS 26.0, *) {
                         let session = LanguageModelSession(instructions: policy)
-                        answer = try await session.respond(to: String(history.suffix(3600))).content
+                        answer = try await session.respond(to: String(history.suffix(context)) + "\n" + effort).content
                     }
                     #endif
                 }
                 try Task.checkCancellation()
+                answer = visibleAnswer(answer)
                 guard !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AstraLocalModel.ModelError.emptyResponse }
-                messages.append(Message(question: false, text: answer.trimmingCharacters(in: .whitespacesAndNewlines)))
+                chats.append(Message(question: false, text: answer.trimmingCharacters(in: .whitespacesAndNewlines)), to: target)
             } catch is CancellationError {
-                messages.append(Message(question: false, text: l("Генерацію зупинено.", "Генерация остановлена.", "Generation stopped.")))
+                chats.append(Message(question: false, text: draftAnswer.isEmpty ? l("Генерацію зупинено.", "Генерация остановлена.", "Generation stopped.") : draftAnswer), to: target)
             } catch {
-                messages.append(Message(question: false, text: l("Не вдалося отримати відповідь. ", "Не удалось получить ответ. ", "Could not generate an answer. ") + error.localizedDescription))
+                chats.append(Message(question: false, text: l("Не вдалося отримати відповідь. ", "Не удалось получить ответ. ", "Could not generate an answer. ") + error.localizedDescription), to: target)
             }
         }
     }
+    private var modePicker: some View {
+        Picker("AI", selection: $thinking) {
+            Text(l("Швидкий", "Быстрый", "Fast")).tag("fast")
+            Text(l("Середній", "Средний", "Medium")).tag("medium")
+            Text(l("Високий", "Высокий", "High")).tag("high")
+        }.pickerStyle(.segmented).padding(.horizontal, 12).disabled(busy)
+    }
+    private var photoMenu: some View {
+        Menu {
+            PhotosPicker(selection: $photo, matching: .images) {
+                Label(l("Галерея", "Галерея", "Photo library"), systemImage: "photo")
+            }
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                Button { cameraOpen = true } label: { Label(l("Камера", "Камера", "Camera"), systemImage: "camera") }
+            }
+        } label: {
+            Image(systemName: "plus.circle").font(.system(size: 28)).foregroundStyle(accent)
+        }.disabled(busy || recognizing)
+    }
+    private func readPhoto(_ data: Data) async {
+        recognizing = true; photoError = nil
+        defer { recognizing = false }
+        do {
+            let text = try await AstraPhotoText.recognize(data)
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                photoError = l("Текст не знайдено. Спробуйте чіткіше фото.", "Текст не найден. Попробуй более чёткое фото.", "No text found. Try a clearer image.")
+                return
+            }
+            let task = l("Розв'яжи завдання з фото та поясни:", "Реши задание с фото и объясни:", "Solve and explain the photographed task:")
+            input = (input.isEmpty ? task : input) + "\n" + text
+        } catch { photoError = error.localizedDescription }
+    }
+    private var historyPanel: some View {
+        NavigationStack {
+            List {
+                Button { chats.newChat(); historyOpen = false } label: {
+                    Label(l("Новий чат", "Новый чат", "New chat"), systemImage: "plus")
+                }
+                ForEach(chats.chats.sorted { $0.updated > $1.updated }) { chat in
+                    Button { chats.open(chat.id); historyOpen = false } label: {
+                        VStack(alignment: .leading) {
+                            Text(chat.title)
+                            Text(chat.updated, style: .date).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.swipeActions {
+                        Button(role: .destructive) { chats.delete(chat.id) } label: { Label(l("Видалити", "Удалить", "Delete"), systemImage: "trash") }
+                    }
+                }
+            }.navigationTitle(l("Історія", "История", "History"))
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(l("Закрити", "Закрыть", "Close")) { historyOpen = false } } }
+        }
+    }
+    private func visibleAnswer(_ value: String) -> String {
+        if let end = value.range(of: "</think>", options: .backwards) { return String(value[end.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let start = value.range(of: "<think>") { return String(value[..<start.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines) }
+        if "<think>".hasPrefix(value.trimmingCharacters(in: .whitespacesAndNewlines)) { return "" }
+        return value
+    }
+
 }

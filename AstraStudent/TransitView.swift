@@ -2,6 +2,7 @@ import SwiftUI
 import CoreLocation
 import WebKit
 import Combine
+import UIKit
 
 @MainActor
 private final class TransitLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
@@ -170,6 +171,9 @@ struct TransitView: View {
     @State private var destination = ""
     @State private var mode = "transit"
     @State private var page: GoogleMapsPage?
+    @State private var inlineMap: GoogleMapsPage?
+    @State private var inlineLoading = false
+    @State private var inlineError: String?
     private enum Field: Hashable { case start, destination }
     @FocusState private var editing: Field?
 
@@ -184,6 +188,13 @@ struct TransitView: View {
         guard let url else { return }
         editing = nil
         page = GoogleMapsPage(url: url)
+    }
+    private func buildInlineRoute() {
+        guard !cleanDestination.isEmpty, !origin.isEmpty, let url = GoogleTransitURLs.directions(origin: origin, destination: cleanDestination, mode: mode) else { return }
+        editing = nil
+        inlineError = nil
+        inlineLoading = true
+        inlineMap = GoogleMapsPage(url: url)
     }
     var body: some View {
         ScrollView {
@@ -222,6 +233,31 @@ struct TransitView: View {
                     if !location.status.isEmpty {
                         Text(location.status).font(.footnote).foregroundStyle(location.coordinate != nil ? accent : .secondary)
                     }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Label("Карта маршруту", systemImage: "map").font(.subheadline.weight(.semibold))
+                            Spacer()
+                            if inlineLoading { ProgressView().controlSize(.small) }
+                            if let item = inlineMap {
+                                Button { inlineError = nil; inlineLoading = true; inlineMap = GoogleMapsPage(url: item.url) } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Оновити карту")
+                                Button { page = item } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }.accessibilityLabel("На весь екран")
+                            }
+                        }
+                        if let item = inlineMap {
+                            InternalMapsWebView(url: item.url, loading: $inlineLoading, error: $inlineError)
+                                .id(item.id)
+                                .frame(height: UIDevice.current.userInterfaceIdiom == .pad ? 420 : 310)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                            if let inlineError { Text(inlineError).font(.caption).foregroundStyle(.orange) }
+                        } else {
+                            VStack(spacing: 10) {
+                                Image(systemName: "map").font(.system(size: 36)).foregroundStyle(accent)
+                                Text("Вкажіть початок і пункт призначення").font(.caption).foregroundStyle(.secondary)
+                                Text("Маршрут з’явиться тут").font(.subheadline.weight(.medium))
+                            }.frame(maxWidth: .infinity).frame(height: 160)
+                                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+                        }
+                    }
                     Divider()
                     Label("Пункт призначення", systemImage: "mappin.and.ellipse")
                         .font(.headline).foregroundStyle(accent)
@@ -229,19 +265,19 @@ struct TransitView: View {
                         .textFieldStyle(.roundedBorder)
                         .focused($editing, equals: .destination)
                         .submitLabel(.go)
-                        .onSubmit { open(GoogleTransitURLs.directions(origin: origin, destination: cleanDestination, mode: mode)) }
+                        .onSubmit { buildInlineRoute() }
                     Picker("Спосіб пересування", selection: $mode) {
                         Label("Транспорт", systemImage: "bus.fill").tag("transit")
                         Label("Пішки", systemImage: "figure.walk").tag("walking")
                         Label("Авто", systemImage: "car.fill").tag("driving")
                     }.pickerStyle(.segmented)
                     Button {
-                        open(GoogleTransitURLs.directions(origin: origin, destination: cleanDestination, mode: mode))
+                        buildInlineRoute()
                     } label: {
                         Label("Побудувати маршрут", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
                             .frame(maxWidth: .infinity).padding(.vertical, 7)
                     }.buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
-                        .disabled(cleanDestination.isEmpty || location.locating)
+                        .disabled(cleanDestination.isEmpty || origin.isEmpty || location.locating)
 
                 }
                 card {
@@ -267,7 +303,7 @@ struct TransitView: View {
                 Text("Усі карти, зупинки, номери маршрутів, час та пересадки надає Google Maps, якщо дані доступні в місті. Геолокація запитується лише за кнопкою; координати та адреси передаються Google при відкритті карти або маршруту. Потрібен інтернет. Карта відкривається у вікні Astra.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button(role: .destructive) {
-                    location.clear(); start = ""; destination = ""; mode = "transit"
+                    location.clear(); start = ""; destination = ""; mode = "transit"; inlineMap = nil; inlineError = nil; inlineLoading = false
                 } label: { Label("Очистити маршрут", systemImage: "trash") }.font(.footnote)
             }.padding(18).frame(maxWidth: 850).frame(maxWidth: .infinity)
         }

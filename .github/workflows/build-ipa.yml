@@ -53,15 +53,17 @@ jobs:
           p = plistlib.loads(Path("build/Build/Products/Release-iphoneos/AstraStudent.app/Info.plist").read_bytes())
           assert set(p["UIDeviceFamily"]) == {1, 2}, p["UIDeviceFamily"]
           assert p.get("NSLocationWhenInUseUsageDescription"), "Missing foreground location purpose"
+          assert p.get("GIDClientID", "").endswith(".apps.googleusercontent.com"), "Missing OAuth client"
+          assert any(s.startswith("com.googleusercontent.apps.") for item in p.get("CFBundleURLTypes", []) for s in item.get("CFBundleURLSchemes", [])), "Missing OAuth callback scheme"
           orientations = p.get("UISupportedInterfaceOrientations~ipad", p.get("UISupportedInterfaceOrientations", []))
           assert {"UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"}.issubset(orientations), orientations
           print("Universal iPhone/iPad app; iPad orientations:", orientations)
           PY
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/AstraStudent.app Payload/
-          zip -qr AstraStudent-0.20-universal.ipa Payload
+          zip -qr AstraStudent-0.21-universal.ipa Payload
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
           name: AstraStudent-unsigned-IPA
-          path: AstraStudent-0.20-universal.ipa
+          path: AstraStudent-0.21-universal.ipa

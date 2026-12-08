@@ -31,6 +31,7 @@ struct AstraAssistantView: View {
     typealias Message = AstraChatMessage
     @State private var historyOpen = false
     @State private var photo: PhotosPickerItem?
+    @State private var galleryOpen = false
     @State private var cameraOpen = false
     @State private var recognizing = false
     @State private var photoError: String?
@@ -147,6 +148,7 @@ struct AstraAssistantView: View {
                     RadialGradient(colors: [accent.opacity(0.17), .clear], center: .topTrailing, startRadius: 5, endRadius: 330)
                 }.ignoresSafeArea()
             }.preferredColorScheme(.dark).tint(accent)
+        .photosPicker(isPresented: $galleryOpen, selection: $photo, matching: .images)
         .sheet(isPresented: $historyOpen) { historyPanel }
         .sheet(isPresented: $cameraOpen) {
             AstraTaskCamera { data in
@@ -240,7 +242,7 @@ struct AstraAssistantView: View {
     }
     private func send() {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard available, !busy, !text.isEmpty, !downloading else { return }
+        guard available, !busy, !text.isEmpty, !downloading, !recognizing else { return }
         chats.append(Message(question: true, text: text)); input = ""; busy = true
         let target = chats.activeID
         let limit = answerLimit
@@ -267,7 +269,7 @@ struct AstraAssistantView: View {
                             try Task.checkCancellation()
                             answer += token
                             draftAnswer = visibleAnswer(answer)
-                            if answer.count >= limit { break }
+                            if draftAnswer.count >= limit || answer.count >= (limit + 4000) { break }
                         }
                     } catch {
                         await service.stopCompletion()
@@ -302,7 +304,7 @@ struct AstraAssistantView: View {
     }
     private var photoMenu: some View {
         Menu {
-            PhotosPicker(selection: $photo, matching: .images) {
+            Button { galleryOpen = true } label: {
                 Label(l("Галерея", "Галерея", "Photo library"), systemImage: "photo")
             }
             if UIImagePickerController.isSourceTypeAvailable(.camera) {

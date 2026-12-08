@@ -47,7 +47,15 @@ jobs:
         run: xcodegen generate
       - name: Build iOS arm64 app
         run: |
-          xcodebuild -project AstraStudent.xcodeproj -scheme AstraStudent -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          set -o pipefail
+          xcodebuild -project AstraStudent.xcodeproj -scheme AstraStudent -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/astra-build.log"
+      - name: Save compiler diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Astra-build-diagnostics
+          path: ${{ runner.temp }}/astra-build.log
+          if-no-files-found: warn
       - name: Package unsigned IPA
         run: |
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon' build/Build/Products/Release-iphoneos/AstraStudent.app/Info.plist

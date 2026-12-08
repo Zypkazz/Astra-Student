@@ -90,6 +90,21 @@ struct TransitSchedule {
         guard !stops.isEmpty, !trips.isEmpty, !services.isEmpty || !exceptions.isEmpty else { throw Invalid.file }
         return .init(stops: stops, trips: trips, services: services, exceptions: exceptions)
     }
+    // Route topology can be built from the actual stop order in GTFS even
+    // when OpenStreetMap has no usable PTv2 relation for the same route.
+    func journeyPatterns() -> [TransitPattern] {
+        var output: [TransitPattern] = []
+        var seen = Set<String>()
+        for trip in trips {
+            let mapped = trip.times.compactMap { time in stops[time.stop].map { (time, $0) } }
+            guard mapped.count >= 2 else { continue }
+            let key = trip.route + "|" + mapped.map { $0.0.stop + ":" + ($0.0.board ? "b" : "-") + ($0.0.exit ? "a" : "-") }.joined(separator: ",")
+            guard seen.insert(key).inserted else { continue }
+            output.append(TransitPattern(id: "gtfs:" + String(output.count), number: trip.route,
+                stops: mapped.map { $0.1 }, boarding: mapped.map { $0.0.board }, alighting: mapped.map { $0.0.exit }))
+        }
+        return output
+    }
     func next(number: String, from: TransitStopPoint, to: TransitStopPoint, after: Date) -> TransitDeparture? {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "Europe/Kyiv")!

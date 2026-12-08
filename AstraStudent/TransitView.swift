@@ -177,14 +177,8 @@ struct LegacyTransitView: View {
     let accent: Color
     let glass: Bool
     @StateObject private var location = TransitLocation()
-    @State private var start: String
-    @State private var destination: String
-    init(accent: Color, glass: Bool, initialOrigin: String = "", initialDestination: String = "") {
-        self.accent = accent
-        self.glass = glass
-        _start = State(initialValue: initialOrigin)
-        _destination = State(initialValue: initialDestination)
-    }
+    @State private var start = ""
+    @State private var destination = ""
     @State private var mode = "transit"
     @State private var page: GoogleMapsPage?
     @State private var inlineMap: GoogleMapsPage?
